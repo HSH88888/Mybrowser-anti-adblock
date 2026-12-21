@@ -223,19 +223,29 @@ final class BrowserWebView {
             if (!("http".equals(scheme) || "https".equals(scheme))) return null;
             String url = u.toString();
             String host = u.getHost();
+            // 1.0.0 — host만 보지 않고 URL경로·리소스 종류·발생 페이지(referer)를 Brave adblock-rust에 넘긴다
+            // 1.0.1 — 발생 페이지는 요청 헤더 Referer 우선, 없으면 UI 스레드가 갱신하는 volatile currentUrl
+            Map<String, String> headers = request.getRequestHeaders();
+            String page = AdBlock.Pure.referer(headers);
+            if (page == null || page.isEmpty()) page = a.currentUrl;
+            String type = AdBlock.Pure.requestType(headers, url);
+            boolean blocked = false;
+            String reason = "통과";
             if (a.adblockOn) {
-                // 1.0.0 — host만 보지 않고 URL경로·리소스 종류·발생 페이지(referer)를 Brave adblock-rust에 넘긴다
-                // 1.0.1 — 발생 페이지는 요청 헤더 Referer 우선, 없으면 UI 스레드가 갱신하는 volatile currentUrl
-                Map<String, String> headers = request.getRequestHeaders();
-                String page = AdBlock.Pure.referer(headers);
-                if (page == null || page.isEmpty()) page = a.currentUrl;
-                String type = AdBlock.Pure.requestType(headers, url);
                 if (a.adblock.shouldBlock(url, page, type, host)) {
+                    blocked = true;
+                    reason = "규칙 일치";
                     a.adblock.blockedOnPage.incrementAndGet();
                     a.adblock.blockedTotal.incrementAndGet();
-                    return new WebResourceResponse("text/plain", "utf-8",
-                            new ByteArrayInputStream(new byte[0]));
                 }
+            } else {
+                reason = "광고 차단 꺼짐";
+            }
+            // 1.0.2 — 「광고 데이터 추출」용 최근 요청 기록 (IO 스레드 — WebView 메서드 없이 값만 넘긴다)
+            AdDebugLog.record(blocked, type, url, host, page, reason);
+            if (blocked) {
+                return new WebResourceResponse("text/plain", "utf-8",
+                        new ByteArrayInputStream(new byte[0]));
             }
             return null;
         }

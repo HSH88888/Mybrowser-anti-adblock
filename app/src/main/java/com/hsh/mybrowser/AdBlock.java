@@ -30,6 +30,19 @@ final class AdBlock implements Feature {
     final AtomicInteger blockedOnPage = new AtomicInteger();
     final AtomicInteger blockedTotal = new AtomicInteger();
 
+    /** 1.0.2 — 「광고 데이터 추출」에 적을 필터 목록 적재 상태 (UI 스레드가 읽고, 백그라운드 적재 스레드가 쓴다) */
+    private volatile String debugFilter = "아직 불러오는 중";
+    /** 1.0.2 — 마지막으로 페이지에 넣은 코스메틱 CSS 상태 (pageScript가 쓴다) */
+    private volatile String debugCosmetic = "아직 계산 전";
+
+    String debugFilterStatus() {
+        return debugFilter;
+    }
+
+    String debugCosmeticStatus() {
+        return debugCosmetic;
+    }
+
     boolean isBlocked(String host) {
         // 2.0.79 — Rust 광고 차단 엔진이 있으면 그 판정 (같은 규칙)
         int byEngine = Engine.adBlocked(host);
@@ -85,6 +98,10 @@ final class AdBlock implements Feature {
         // 1.0.0 — Brave adblock-rust의 이 페이지 전용 코스메틱 필터(셀렉터 숨김·예외)를 보강한다
         String cosmetic = Engine.adBlockCosmetic(url);
         if (cosmetic == null) cosmetic = "";
+        // 1.0.2 — 「광고 데이터 추출」에 적을 코스메틱 CSS 상태 (이 페이지에 실제로 넣은 것)
+        debugCosmetic = cosmetic.isEmpty()
+                ? "없음 (이 페이지는 숨길 셀렉터 0개)"
+                : "숨김 셀렉터 " + AdDebugLog.Pure.cosmeticSelectors(cosmetic) + "개 · " + cosmetic.length() + "자";
         if (!ytVideoPage(url)) return Js.AD_HIDE + cosmetic;
         return Js.AD_HIDE + cosmetic + Js.YT_AD_RELOAD + "__mybYtAdReload(true);__mybYtAdBg(" + inBg + ");"
                 + "__mybYtAdLimit(" + Prefs.ytAdLimit(a.prefs) + ");";
@@ -130,16 +147,24 @@ final class AdBlock implements Feature {
         } catch (Exception ignored) {
         }
         final String custom = all.toString();
+        final int customLines = AdDebugLog.Pure.filterLines(custom);
+        debugFilter = "불러오는 중 · 사용자 " + customLines + "줄";
         // EasyList(약 2MB) + List-KR 목록은 커서 엔진 만들기(파싱·최적화)까지 백그라운드 스레드에서 한다
         // — 앱 첫 화면이 멈추지 않고, 다 만들어지면 통째로 바꿔 끼운다(Engine 쪽 Mutex).
         Thread t = new Thread(() -> {
             String easy = readAsset(assets, "adblock_easylist.txt");
             String kr = readAsset(assets, "list_kr.txt");
             if (easy == null || kr == null) {
-                Engine.adBlockLoad(custom);   // 표준 목록이 없으면 예전처럼 사용자 목록만으로
+                int n = Engine.adBlockLoad(custom);   // 표준 목록이 없으면 예전처럼 사용자 목록만으로
+                debugFilter = "사용자 " + customLines + "줄 (EasyList/List-KR 없음) · 엔진 규칙 "
+                        + (n >= 0 ? n + "줄" : "없음 — 자바 호스트 목록 " + blockHosts.size() + "개");
                 return;
             }
-            Engine.adBlockLoadLists(custom, easy, kr);
+            int easyLines = AdDebugLog.Pure.filterLines(easy);
+            int krLines = AdDebugLog.Pure.filterLines(kr);
+            int n = Engine.adBlockLoadLists(custom, easy, kr);
+            debugFilter = "사용자 " + customLines + "줄 + EasyList " + easyLines + "줄 + List-KR " + krLines
+                    + "줄 · 엔진 규칙 " + (n >= 0 ? n + "줄 (adblock-rust 적재됨)" : "없음 — 자바 호스트 목록 " + blockHosts.size() + "개");
         }, "adblock-load");
         t.setDaemon(true);
         t.start();

@@ -159,6 +159,8 @@ final class MenuGrid {
         List<Tile> often = new ArrayList<>();
         if (!home) often.add(open(BrowserMenu.M_IMMERSIVE, R.drawable.ic_fullscreen, "전체화면 보기", null));
         often.add(toggle(BrowserMenu.M_ADBLOCK, R.drawable.ic_shield, "광고 차단", () -> a.adblockOn));
+        // 1.0.2 — 광고 차단 바로 옆에 '광고 데이터 추출' (광고가 뜨면 눌러 최근 요청·DOM을 보낸다)
+        often.add(open(BrowserMenu.M_ADBLOCK_EXPORT, R.drawable.ic_shield, "광고 데이터 추출", null));
         often.add(toggle(BrowserMenu.M_BGPLAY, R.drawable.ic_play, "백그라운드 재생", () -> a.bgPlayOn));
         if (!home) often.add(open(BrowserMenu.M_SHARE, R.drawable.ic_share, "링크 공유", null));
         section(body, "자주 쓰는 것", often, cols);

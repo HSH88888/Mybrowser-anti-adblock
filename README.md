@@ -1,8 +1,9 @@
 # 🌐 내 브라우저 (My Browser)
 
-> ### MyBrowser Anti AdBlock 1.0.1 (광고 차단 특화판 · 스레드 크래시 핫픽스)
+> ### MyBrowser Anti AdBlock 1.0.2 (광고 차단 특화판 · 광고 데이터 추출)
 > `MyBrowser-Anti`(2.0.85-ag)에서 **광고 차단(AdBlock) 기능만** Brave의 `adblock-rust` 0.13.11로 올린 별도 앱입니다.
-> - 앱 이름 `MyBrowser Anti AdBlock` · 애플리케이션 id `com.hsh.mybrowser.adblock` · versionName `1.0.1`(versionCode 2) — 기존 MyBrowser-Anti와 나란히 설치됩니다.
+> - 앱 이름 `MyBrowser Anti AdBlock` · 애플리케이션 id `com.hsh.mybrowser.adblock` · versionName `1.0.2`(versionCode 3) — 기존 MyBrowser-Anti와 나란히 설치됩니다.
+> - **1.0.2 광고 데이터 추출**: 더보기(⋮) 첫 화면(바둑판은 `자주 쓰는 것`)의 **`광고 데이터 추출`** 버튼 — 광고가 뜬 화면에서 한 번 누르면 ① 기본 정보(시각 KST·버전·페이지·광고 차단 켬/끔·필터 목록 규칙 수·코스메틱 CSS 상태) ② 최근 네트워크 요청 최신 300건(막음/통과·종류·호스트·발생 페이지·이유·정리한 주소) ③ 페이지의 iframe과 광고 의심 DOM(태그·id·class·src/href·크기·보임) + 주입된 광고 숨김 style 태그를 한 글(.txt)로 뽑아 **클립보드에 바로 복사**하고 `[클립보드 복사]`·`[파일 저장/공유]` 카드를 띄웁니다. 주소의 쿼리 값(토큰)·#조각·아이디:비밀번호는 지우고 헤더(쿠키·Authorization)는 기록하지 않습니다. (`AdDebugLog`·`AdDebugExport`)
 > - **1.0.1 핫픽스**: `shouldInterceptRequest`(웹뷰 IO 스레드 `Chrome_IOThread`) 안에서 `view.getUrl()`을 부르던 것을 없앴습니다 — 1.0.0은 실행 직후 "설치된 웹뷰 버전이 충돌을 일으킵니다" 팝업과 함께 크래시했습니다. 이제 발생 페이지는 요청 헤더 `Referer` → volatile `currentUrl` 순서로 얻고, 광고 목록 백그라운드 적재는 미리 잡은 `AssetManager`만 씁니다.
 > - 필터: 사용자 목록 `assets/adblock.txt`(도메인 → `||도메인^`) + **EasyList** `assets/adblock_easylist.txt` + **List-KR** `assets/list_kr.txt` (총 87,158줄)을 하나의 `adblock::Engine`으로 적재.
 > - `shouldInterceptRequest`가 host만 보지 않고 **URL 경로 패턴 · 리소스 종류 · 발생 페이지(referer)** 를 엔진에 넘겨 판정하고, `AdBlock.pageScript(url)`가 **페이지별 코스메틱 필터**(`url_cosmetic_resources`, `display:none!important`)와 예외를 보강합니다. 나머지 UI·기능·자막·음성 명령은 그대로입니다.

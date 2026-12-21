@@ -106,7 +106,9 @@ final class BrowserMenu implements Feature {
             // 묶음 안의 '▸ 제목' 머리줄 (누를 수 없음 — 이제 목록의 그룹 머리줄이 대신함)
             H_YTQ = 50, H_ENGINE = 51, H_SPEED = 53,
             // 앱 설정 맨 아래 '버전 1.0.N' (누를 수 없음, 어떤 APK가 깔렸는지 확인용)
-            H_VERSION = 54;
+            H_VERSION = 54,
+            // 1.0.2 — 더보기 첫 화면 '광고 데이터 추출' (광고 차단 줄 바로 아래 · 광고가 뜨면 눌러 최근 요청·DOM을 보내는 버튼)
+            M_ADBLOCK_EXPORT = 55;
     // 테마 고르기: ID_THEME + 테마 번호(UiTheme — 200 화이트 · 201 다크 · 202 누아르 …, 2.0.72에서 목록으로)
     // 210부터는 비워 둔다(테마 10개까지). 예전 이름 ID_THEME_LIGHT·DARK는 별칭으로 남김
     static final int ID_THEME = 200, ID_THEME_LIGHT = ID_THEME + UiTheme.LIGHT, ID_THEME_DARK = ID_THEME + UiTheme.DARK;
@@ -639,6 +641,10 @@ final class BrowserMenu implements Feature {
         body.addView(dottedLine());
         body.addView(toggleRow(M_ADBLOCK, R.drawable.ic_shield, "광고 차단",
                 () -> a.adblockOn, this::adblockSummary));
+        // 1.0.2 — 광고가 뜰 때 한 번 눌러 최근 요청 300건 + DOM 광고 의심 요소를 뽑아 보내는 버튼
+        body.addView(SheetUi.row(a, R.drawable.ic_shield, "광고 데이터 추출",
+                "광고가 뜰 때 눌러 주세요 · 최근 요청 300건 + DOM", false,
+                v -> dialogs.pick(M_ADBLOCK_EXPORT)));
         body.addView(toggleRow(M_BGPLAY, R.drawable.ic_play, "백그라운드 재생",
                 () -> a.bgPlayOn, () -> a.bgPlayOn ? "켜짐 · 앱을 나가도 계속" : "꺼짐"));
         body.addView(dottedLine());

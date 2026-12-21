@@ -658,6 +658,9 @@ final class MenuDialogs {
             case BrowserMenu.M_ADBLOCK:
                 menu.toggleAdblock();
                 return true;
+            case BrowserMenu.M_ADBLOCK_EXPORT:   // 1.0.2 광고 데이터 추출 (클립보드 복사 + 파일 공유 카드)
+                AdDebugExport.start(a);
+                return true;
             case BrowserMenu.M_BGPLAY:
                 a.bgPlayOn = !a.bgPlayOn;
                 a.prefs.edit().putBoolean(Prefs.BG_PLAY, a.bgPlayOn).apply();

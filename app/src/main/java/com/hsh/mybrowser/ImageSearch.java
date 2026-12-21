@@ -223,6 +223,7 @@ final class ImageSearch implements Feature {
                 case "heic": return "image/heic";
                 case "avif": return "image/avif";
                 case "svg": return "image/svg+xml";
+                case "txt": return "text/plain";   // 1.0.2 광고 데이터 추출(.txt) 공유
                 default: return "application/octet-stream";
             }
         }

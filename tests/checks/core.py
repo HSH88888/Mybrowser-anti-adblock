@@ -841,5 +841,78 @@ def check_adblock_thread_101():
           and "private static String readAsset(AssetManager assets, String name)" in ad)
     check("Rust JNI는 panic을 catch_unwind로 잡고 panic=abort를 쓰지 않는다",
           "catch_unwind" in lib_rs and 'panic = "abort"' not in cargo)
-    check("버전 1.0.1 · versionCode 2", 'versionName "1.0.1"' in gradle and '"1.0.1"' in gradle
-          and re.search(r"\bversionCode\s+2\b", gradle) is not None)
+    check("버전 1.0.2 · versionCode 3", 'versionName "1.0.2"' in gradle and '"1.0.2"' in gradle
+          and re.search(r"\bversionCode\s+3\b", gradle) is not None)
+
+
+def check_ad_debug_export_102():
+    """1.0.2 — 사용자 요청 「광고 데이터 추출」 버튼 회귀 감시.
+
+    광고가 뜰 때 한 번 눌러 ① 기본 정보 ② 최근 요청 300건 링 버퍼 ③ 페이지 DOM 광고 의심 요소를
+    한 글(.txt)로 뽑아 클립보드 복사 + 파일 공유. 요청 기록은 shouldInterceptRequest(IO 스레드)가 남기므로
+    거기서 WebView 메서드를 부르면 안 되고(1.0.1 핫픽스 유지), 헤더(쿠키·Authorization)는 기록하지 않는다.
+    """
+    log("1.0.2 광고 데이터 추출 (AdDebugLog·AdDebugExport)")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    bw = (jd / "BrowserWebView.java").read_text(encoding="utf-8")
+    log_src = (jd / "AdDebugLog.java").read_text(encoding="utf-8")
+    exp = (jd / "AdDebugExport.java").read_text(encoding="utf-8")
+    menu = (jd / "BrowserMenu.java").read_text(encoding="utf-8")
+    dialogs = (jd / "MenuDialogs.java").read_text(encoding="utf-8")
+    grid = (jd / "MenuGrid.java").read_text(encoding="utf-8")
+    img = (jd / "ImageSearch.java").read_text(encoding="utf-8")
+    chk = (ROOT / "tests/AdDebugCheck.java").read_text(encoding="utf-8")
+
+    body = method_body(bw, "shouldInterceptRequest") or ""
+    body_code = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    body_code = re.sub(r"//[^\n]*", "", body_code)
+    log_code = re.sub(r"/\*.*?\*/", "", log_src, flags=re.S)
+    log_code = re.sub(r"//[^\n]*", "", log_code)
+    exp_code = re.sub(r"/\*.*?\*/", "", exp, flags=re.S)
+    exp_code = re.sub(r"//[^\n]*", "", exp_code)
+    check("shouldInterceptRequest가 AdDebugLog.record로 모든 요청을 남긴다",
+          "AdDebugLog.record(blocked, type, url, host, page, reason);" in body)
+    check("shouldInterceptRequest에 view. 메서드가 없고 Referer → currentUrl 순서 그대로",
+          re.search(r"\bview\s*\.", body_code) is None
+          and "AdBlock.Pure.referer(headers)" in body and "page = a.currentUrl" in body)
+    check("광고 차단이 꺼져 있어도 통과로 기록한다", '"광고 차단 꺼짐"' in body and "blocked = false" in body)
+
+    check("AdDebugLog: 링 버퍼 CAP 300 · 잠금(안전) · 헤더 없음",
+          "static final int CAP = 300;" in log_src and "synchronized (LOCK)" in log_src
+          and "ArrayDeque" in log_src and "if (blocked) blockedCount++;" in log_src)
+    check("AdDebugLog.Pure.cleanUrl이 쿼리 값·#조각·아이디:비밀번호를 지운다",
+          "static String cleanUrl(String url)" in log_src and "authority.substring(at + 1)" in log_src
+          and "query.split(\"&\")" in log_src and "u.indexOf('#')" in log_src)
+    check("보고서에 [1] 기본 정보 · [2] 최근 네트워크 요청 · [3] DOM 광고 의심 요소가 있다",
+          "[1] 기본 정보" in log_src and "[2] 최근 네트워크 요청" in log_src and "[3] 페이지 DOM 광고 의심 요소" in log_src)
+    check("AdDebugLog.Pure에 광고 패턴 판정이 있다 (ad·ads·banner·sponsor·coupang·kakao·adsbygoogle·taboola·criteo·adfit…)",
+          "static boolean isAdSuspect(" in log_src and '"adsbygoogle"' in log_src and '"taboola"' in log_src
+          and '"adfit"' in log_src and '"coupang"' in log_src and '"googlesyndication"' in log_src)
+
+    check("AdDebugExport: evaluateJavascript로 DOM 스냅샷을 받고 1.5초 뒤에도 그래도 내보낸다",
+          "a.web.evaluateJavascript(SNAPSHOT_JS" in exp and "TIMEOUT_MS = 1500" in exp
+          and "JSON.stringify(out,null,1)" in exp)
+    check("스냅샷은 iframe src·id·class·크기·보임 + 의심 요소 + myb-adblock-css를 담고 80개로 제한",
+          "document.getElementsByTagName('iframe')" in exp and "myb-adblock-css" in exp
+          and "var MAX=80" in exp and "out.iframes.length<30" in exp
+          and "querySelectorAll('script,img,a,div,ins,aside')" in exp)
+    check("스냅샷 주소도 값·#조각·아이디:비밀번호를 지운다 (cu())", "function cu(u){" in exp
+          and "auth.slice(at+1)" in exp and "u.slice(0,h)" in exp)
+    check("내보낼 때 클립보드 복사 + [클립보드 복사]·[파일 저장/공유] 버튼 카드",
+          "setPrimaryClip" in exp and '"클립보드 복사"' in exp and '"파일 저장/공유"' in exp
+          and "SheetUi.cardDialog" in exp)
+    check("파일 공유는 ShareProvider content:// + ACTION_SEND + 읽기 허용",
+          "ShareProvider.authority(a)" in exp and "Intent.ACTION_SEND" in exp
+          and "FLAG_GRANT_READ_URI_PERMISSION" in exp and "ad-debug-" in exp)
+    check("ShareProvider가 .txt를 text/plain으로 내준다", 'case "txt": return "text/plain";' in img)
+    check("헤더·쿠키·Authorization을 기록하지 않는다",
+          "Authorization" not in log_code and "Cookie" not in log_code and "getRequestHeaders" not in exp_code)
+
+    check("버튼: 더보기 첫 화면 광고 차단 바로 아래 + 바둑판 자주 쓰는 것 + M_ADBLOCK_EXPORT",
+          "M_ADBLOCK_EXPORT = 55" in menu
+          and "광고 데이터 추출" in menu and "dialogs.pick(M_ADBLOCK_EXPORT)" in menu
+          and ("case BrowserMenu.M_ADBLOCK_EXPORT:" in dialogs and "AdDebugExport.start(a);" in dialogs)
+          and "open(BrowserMenu.M_ADBLOCK_EXPORT" in grid)
+    check("AdDebugCheck 시험 파일이 있다 (링 버퍼·스레드·가림·글 모양)",
+          "AdDebugLog.size()" in chk and "AdDebugLog.Pure.cleanUrl" in chk
+          and "AdDebugLog.buildReport" in chk)
