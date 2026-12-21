@@ -1,5 +1,7 @@
 package com.hsh.mybrowser;
 
+import android.content.res.AssetManager;
+
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -112,10 +114,13 @@ final class AdBlock implements Feature {
     }
 
     void loadBlockList() {
+        // 1.0.1 — 백그라운드 스레드가 Activity의 getAssets()를 부르지 않도록 UI 스레드에서 미리 잡아 둔다
+        // (앱이 닫혀도 안전하고, Activity를 오래 붙들지 않는다)
+        final AssetManager assets = a.getApplicationContext().getAssets();
         // 사용자 목록(adblock.txt)은 작아서 바로 읽는다 — 엔진 준비 전·로딩 중에도 이 목록으로 막는다
         StringBuilder all = new StringBuilder();
         try (BufferedReader r = new BufferedReader(
-                new InputStreamReader(a.getAssets().open("adblock.txt"), "UTF-8"))) {
+                new InputStreamReader(assets.open("adblock.txt"), "UTF-8"))) {
             String line;
             while ((line = r.readLine()) != null) {
                 all.append(line).append('\n');
@@ -128,8 +133,8 @@ final class AdBlock implements Feature {
         // EasyList(약 2MB) + List-KR 목록은 커서 엔진 만들기(파싱·최적화)까지 백그라운드 스레드에서 한다
         // — 앱 첫 화면이 멈추지 않고, 다 만들어지면 통째로 바꿔 끼운다(Engine 쪽 Mutex).
         Thread t = new Thread(() -> {
-            String easy = readAsset("adblock_easylist.txt");
-            String kr = readAsset("list_kr.txt");
+            String easy = readAsset(assets, "adblock_easylist.txt");
+            String kr = readAsset(assets, "list_kr.txt");
             if (easy == null || kr == null) {
                 Engine.adBlockLoad(custom);   // 표준 목록이 없으면 예전처럼 사용자 목록만으로
                 return;
@@ -140,9 +145,9 @@ final class AdBlock implements Feature {
         t.start();
     }
 
-    /** assets의 글 파일 하나 전체를 읽는다 (없으면 null) */
-    private String readAsset(String name) {
-        try (InputStream in = a.getAssets().open(name);
+    /** assets의 글 파일 하나 전체를 읽는다 (없으면 null). 1.0.1: 넘겨받은 AssetManager만 쓴다 */
+    private static String readAsset(AssetManager assets, String name) {
+        try (InputStream in = assets.open(name);
              BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
             StringBuilder b = new StringBuilder(1 << 20);
             String line;
@@ -156,6 +161,27 @@ final class AdBlock implements Feature {
     /** 주소 문자열만 보는 판단들 — 안드로이드 없이 돎 (`tests/VideoControlsCheck.java`) */
     static final class Pure {
         private Pure() {
+        }
+
+        /**
+         * 1.0.1 — shouldInterceptRequest는 웹뷰 IO 스레드(Chrome_IOThread)에서 불린다.
+         * 거기서 `view.getUrl()`을 부르면 스레드 예외로 즉시 죽으므로, 이 요청이 일어난 페이지는
+         * 요청 헤더의 Referer(대소문자 무시)에서 먼저 얻는다. 없으면 null → 호출부가 volatile
+         * `MainActivity.currentUrl`(UI 스레드가 갱신)로 넘어간다.
+         *
+         * <p>안드로이드 클래스 없이 도는 순수 함수라 `tests/AdBlockCheck`가 확인한다.
+         */
+        static String referer(Map<String, String> headers) {
+            if (headers == null) return null;
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                if (e.getKey() != null && e.getKey().equalsIgnoreCase("Referer")) {
+                    String v = e.getValue();
+                    if (v == null) return null;
+                    v = v.trim();
+                    return v.isEmpty() ? null : v;
+                }
+            }
+            return null;
         }
 
         /**

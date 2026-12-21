@@ -24,6 +24,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 import java.io.ByteArrayInputStream;
+import java.util.Map;
 
 /**
  * 웹 화면 — WebView 설정·클라이언트(Client·Chrome)·페이지가 바뀔 때의 알림,
@@ -212,6 +213,10 @@ final class BrowserWebView {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            // ⚠ 이 메서드는 웹뷰 IO 스레드(Chrome_IOThread)에서 불린다 (1.0.1 핫픽스).
+            //   1.0.0은 여기서 view.getUrl()을 불러 "A WebView method was called on thread 'Chrome_IOThread'"
+            //   예외로 실행 직후 크래시했다 — 이 안에서는 WebView 인스턴스 메서드를 절대 부르지 않는다.
+            //   (request.getUrl()·getRequestHeaders()·isForMainFrame()은 넘겨받은 요청 객체라 안전)
             if (request.isForMainFrame()) return null;
             Uri u = request.getUrl();
             String scheme = u.getScheme();
@@ -220,10 +225,11 @@ final class BrowserWebView {
             String host = u.getHost();
             if (a.adblockOn) {
                 // 1.0.0 — host만 보지 않고 URL경로·리소스 종류·발생 페이지(referer)를 Brave adblock-rust에 넘긴다
-                String page = view.getUrl();
+                // 1.0.1 — 발생 페이지는 요청 헤더 Referer 우선, 없으면 UI 스레드가 갱신하는 volatile currentUrl
+                Map<String, String> headers = request.getRequestHeaders();
+                String page = AdBlock.Pure.referer(headers);
                 if (page == null || page.isEmpty()) page = a.currentUrl;
-                String type = AdBlock.Pure.requestType(
-                        request.getRequestHeaders(), url);
+                String type = AdBlock.Pure.requestType(headers, url);
                 if (a.adblock.shouldBlock(url, page, type, host)) {
                     a.adblock.blockedOnPage.incrementAndGet();
                     a.adblock.blockedTotal.incrementAndGet();

@@ -789,3 +789,57 @@ def check_225():
     # ---- 문서
     check("fullscreen-bar 문서가 2.0.25 덮기를 적음", "2.0.25" in docs_fb and "overlayMode" in docs_fb
           and "topHiddenY" in docs_fb and "navReserve" in docs_fb)
+
+
+def check_adblock_thread_101():
+    """1.0.1 — shouldInterceptRequest(Chrome_IOThread) 스레드 크래시 핫픽스 회귀 감시.
+
+    웹뷰 IO 스레드에서 불리는 shouldInterceptRequest 안에서 view.getUrl() 같은 WebView 메서드를
+    부르면 \"A WebView method was called on thread 'Chrome_IOThread'\" 예외로 실행 직후 죽는다.
+    발생 페이지는 Referer 헤더 → UI 스레드가 갱신하는 volatile currentUrl 순서로만 얻고,
+    백그라운드 광고 목록 적재도 미리 잡은 AssetManager만 쓴다.
+    """
+    log("1.0.1 광고 차단 웹뷰 스레드 안전성")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    bw = (jd / "BrowserWebView.java").read_text(encoding="utf-8")
+    ad = (jd / "AdBlock.java").read_text(encoding="utf-8")
+    main = (jd / "MainActivity.java").read_text(encoding="utf-8")
+    eng = (jd / "Engine.java").read_text(encoding="utf-8")
+    gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+    lib_rs = (ROOT / "rust/myb-engine/src/lib.rs").read_text(encoding="utf-8")
+    cargo = (ROOT / "rust/myb-engine/Cargo.toml").read_text(encoding="utf-8")
+    chk = (ROOT / "tests/AdBlockCheck.java").read_text(encoding="utf-8")
+
+    body = method_body(bw, "shouldInterceptRequest") or ""
+    # 주석에 적은 설명("view.getUrl()을 불렀다")은 빼고 실제 코드만 본다
+    code = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    code = re.sub(r"//[^\n]*", "", code)
+    check("shouldInterceptRequest가 있다", bool(body))
+    check("shouldInterceptRequest 안에서 WebView 인스턴스 메서드를 부르지 않는다 (view. 없음)",
+          re.search(r"\bview\s*\.", code) is None,
+          re.findall(r".{0,30}\bview\s*\..{0,30}", code)[:3])
+    check("발생 페이지는 Referer 헤더 → volatile currentUrl 순서 (view.getUrl() 대체)",
+          "request.getRequestHeaders()" in body
+          and "AdBlock.Pure.referer(headers)" in body
+          and "page = a.currentUrl" in body
+          and body.index("AdBlock.Pure.referer") < body.index("a.currentUrl"))
+    check("AdBlock.Pure.referer가 Referer/referer 헤더를 대소문자 무시로 읽는다",
+          "static String referer(Map<String, String> headers)" in ad
+          and 'equalsIgnoreCase("Referer")' in ad
+          and "AdBlock.Pure.referer(" in chk)
+    check("currentUrl·adblockOn·Engine.state는 volatile",
+          re.search(r"\bvolatile\s+String\s+currentUrl\b", main) is not None
+          and re.search(r"\bvolatile\s+boolean\s+adblockOn\b", main) is not None
+          and re.search(r"\bprivate\s+static\s+volatile\s+int\s+state\b", eng) is not None)
+    check("막은 개수는 AtomicInteger (IO 스레드에서 증가해도 안전)",
+          "final AtomicInteger blockedOnPage" in ad and "final AtomicInteger blockedTotal" in ad
+          and "blockedOnPage.incrementAndGet()" in body and "blockedTotal.incrementAndGet()" in body)
+    check("광고 목록 백그라운드 스레드는 미리 잡은 AssetManager만 쓴다 (Activity 닫혀도 안전)",
+          "final AssetManager assets = a.getApplicationContext().getAssets();" in ad
+          and 'readAsset(assets, "adblock_easylist.txt")' in ad
+          and 'readAsset(assets, "list_kr.txt")' in ad
+          and "private static String readAsset(AssetManager assets, String name)" in ad)
+    check("Rust JNI는 panic을 catch_unwind로 잡고 panic=abort를 쓰지 않는다",
+          "catch_unwind" in lib_rs and 'panic = "abort"' not in cargo)
+    check("버전 1.0.1 · versionCode 2", 'versionName "1.0.1"' in gradle and '"1.0.1"' in gradle
+          and re.search(r"\bversionCode\s+2\b", gradle) is not None)

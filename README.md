@@ -1,8 +1,9 @@
 # 🌐 내 브라우저 (My Browser)
 
-> ### MyBrowser Anti AdBlock 1.0.0 (광고 차단 특화판)
+> ### MyBrowser Anti AdBlock 1.0.1 (광고 차단 특화판 · 스레드 크래시 핫픽스)
 > `MyBrowser-Anti`(2.0.85-ag)에서 **광고 차단(AdBlock) 기능만** Brave의 `adblock-rust` 0.13.11로 올린 별도 앱입니다.
-> - 앱 이름 `MyBrowser Anti AdBlock` · 애플리케이션 id `com.hsh.mybrowser.adblock` · versionName `1.0.0`(versionCode 1) — 기존 MyBrowser-Anti와 나란히 설치됩니다.
+> - 앱 이름 `MyBrowser Anti AdBlock` · 애플리케이션 id `com.hsh.mybrowser.adblock` · versionName `1.0.1`(versionCode 2) — 기존 MyBrowser-Anti와 나란히 설치됩니다.
+> - **1.0.1 핫픽스**: `shouldInterceptRequest`(웹뷰 IO 스레드 `Chrome_IOThread`) 안에서 `view.getUrl()`을 부르던 것을 없앴습니다 — 1.0.0은 실행 직후 "설치된 웹뷰 버전이 충돌을 일으킵니다" 팝업과 함께 크래시했습니다. 이제 발생 페이지는 요청 헤더 `Referer` → volatile `currentUrl` 순서로 얻고, 광고 목록 백그라운드 적재는 미리 잡은 `AssetManager`만 씁니다.
 > - 필터: 사용자 목록 `assets/adblock.txt`(도메인 → `||도메인^`) + **EasyList** `assets/adblock_easylist.txt` + **List-KR** `assets/list_kr.txt` (총 87,158줄)을 하나의 `adblock::Engine`으로 적재.
 > - `shouldInterceptRequest`가 host만 보지 않고 **URL 경로 패턴 · 리소스 종류 · 발생 페이지(referer)** 를 엔진에 넘겨 판정하고, `AdBlock.pageScript(url)`가 **페이지별 코스메틱 필터**(`url_cosmetic_resources`, `display:none!important`)와 예외를 보강합니다. 나머지 UI·기능·자막·음성 명령은 그대로입니다.
 > - 앱 아이콘: 검은 타일 + 흰 지구본 + 빨간 방패 (adaptive + mdpi~xxxhdpi PNG). `[업데이트 확인]`은 `update-list`의 `mybrowser-anti-adblock` 항목을 봅니다.
