@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 화면 색 (다크 테마) — 이름은 values/colors.xml과 같고 값만 다름 -->
+    <color name="surface">#12151B</color>
+    <color name="surface_variant">#232830</color>
+    <color name="surface_container">#191D24</color>
+    <color name="on_surface">#E7EAF0</color>
+    <color name="on_surface_variant">#AFB8C6</color> <!-- 어두운 바탕에서 9:1 -->
+    <color name="outline">#2E343D</color>
+    <color name="error">#FF6B6F</color>
+    <color name="progress_track">#2E343D</color>
+    <color name="badge">#E53935</color>
+
+    <!-- 강조색: 화이트·다크 두 테마의 유일한 포인트 색 (파랑) -->
+    <color name="accent">#8AB4F8</color>             <!-- 어두운 바탕에서 9:1 -->
+    <color name="on_accent">#0B1220</color>          <!-- 밝은 강조색 위 글자·아이콘 -->
+    <color name="accent_soft">#223A5E</color>        <!-- 켜짐 칩·알약 바탕 (옅은 파랑) -->
+
+    <!-- AI 질문 모드 표시 색 -->
+    <color name="ai_accent">#C6B4FF</color>
+    <color name="ai_on_accent">#14082E</color>
+    <color name="ai_soft">#2C2450</color>
+</resources>

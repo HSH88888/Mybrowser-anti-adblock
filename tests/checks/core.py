@@ -1,0 +1,791 @@
+"""정적 검사 모듈: core (9개 검사)."""
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from checks._common import ROOT, JS_DIR, check, log, method_body, _vector_xml, _aapt2_icon_compile, js_guard_names
+
+
+def check_js_files():
+    """Js.java가 읽는 파일이 모두 있고, assets/js의 파일을 모두 읽는지 (없으면 앱에서 조용히 기능이 빠짐)"""
+    log("스크립트 파일 목록 (Js.java ↔ assets/js)")
+    src = (ROOT / "app/src/main/java/com/hsh/mybrowser/Js.java").read_text(encoding="utf-8")
+    loaded = set(re.findall(r'read\(c, "([^"]+)"\)', src))
+    files = {f.name for f in JS_DIR.glob("*.js")}
+    check("Js.java가 읽는 파일이 모두 있음", loaded <= files, sorted(loaded - files))
+    check("assets/js 파일을 모두 Js.java가 읽음", files <= loaded, sorted(files - loaded))
+
+def check_feature_wiring():
+    """기능 연결은 MainActivity.features 목록 + Feature 알림으로만 (알림 지점에 도우미를 직접 끼워 넣지 않게)
+
+    큰 파일을 역할별로 나눈 뒤(1.0.87): 화면 조율 도우미(BrowserBars·BrowserWebView·ThemeHelper·PlaybackHelper)는
+    기능이 아니므로 features 목록에 없다 (MainActivity가 직접 부름). 페이지 알림 지점은 웹뷰 클라이언트와 함께
+    BrowserWebView로 옮겼으므로 두 파일을 함께 검사한다 — 알림 지점의 규칙은 그대로다."""
+    log("기능 연결 (Feature 목록)")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    ma = (jd / "MainActivity.java").read_text(encoding="utf-8")
+    # 화면을 맡는 조율 도우미 (기능 알림을 받지 않는 파일 — MainActivity가 직접 부름)
+    collaborators = {"BrowserBars", "BrowserWebView", "ThemeHelper", "PlaybackHelper"}
+    # 도우미 = MainActivity 맨 위 필드 "final 클래스 이름 = new 클래스(this);" (들여쓰기 4칸 — 함수 안 지역 변수 제외)
+    fields = dict(re.findall(r"^    final (\w+) (\w+) = new \1\(this\);", ma, re.M))  # 클래스 → 이름
+    missing = sorted(collaborators - set(fields))
+    check("조율 도우미가 모두 MainActivity 필드로 있음", not missing, missing)
+    wrong = [c for c in collaborators if "implements Feature" in (jd / (c + ".java")).read_text(encoding="utf-8")]
+    check("조율 도우미는 Feature를 구현하지 않음 (알림 목록과 섞이지 않게)", not wrong, wrong)
+    helpers = {c: n for c, n in fields.items() if c not in collaborators}
+    names = set(helpers.values())
+    m = re.search(r"features = Collections\.unmodifiableList\(Arrays\.asList\(([^;]*?)\)\);", ma, re.S)
+    listed = [x.strip() for x in m.group(1).split(",")] if m else []
+    check("모든 기능 도우미가 features 목록에 있음", names == set(listed) and len(listed) == len(set(listed)),
+          sorted(names ^ set(listed)))
+    not_impl = [c for c in helpers if "implements Feature" not in (jd / (c + ".java")).read_text(encoding="utf-8")]
+    check("모든 기능 도우미가 Feature를 구현함", not not_impl, not_impl)
+    # 알림 지점: 목록을 돌며 알림만 (아래 허용 목록 말고는 도우미 직접 부르기 금지)
+    allowed = {"onPageStarted": ["reader.ttsActive("], "onMediaState": ["reader.ttsActive("],
+               "onShowCustomView": ["video.showCustomView("]}
+    points = {
+        "MainActivity.java": ["onResume", "onPause", "onConfigurationChanged", "onDestroy", "handleBack",
+                              "applyTheme", "injectScripts", "onMediaState", "onVideoUiChanged"],
+        "BrowserWebView.java": ["onPageStarted", "onPageFinished", "doUpdateVisitedHistory", "onShowCustomView"],
+    }
+    bad = []
+    for file, ps in points.items():
+        src = ma if file == "MainActivity.java" else (jd / file).read_text(encoding="utf-8")
+        for p in ps:
+            body = method_body(src, p)
+            if body is None:
+                bad.append(file + ":" + p + ": 함수를 못 찾음")
+                continue
+            for ok in allowed.get(p, []):
+                body = body.replace(ok, "")
+            for n in names:
+                if re.search(r"(?<![\w.])(?:a\.)?" + n + r"\.", body):
+                    bad.append(file + ":" + p + " → " + n)
+    check("알림 지점에서 도우미를 직접 부르지 않음", not bad, bad)
+    vc = (jd / "VideoControls.java").read_text(encoding="utf-8")
+    direct = re.findall(r"a\.(autoScroll)\.", vc)
+    check("VideoControls는 다른 기능에 직접 알리지 않음 (a.onVideoUiChanged)", not direct, direct)
+
+def check_docs():
+    """작업 안내서: CLAUDE.md는 짧게(12KB 이하), 거기서 건 docs 링크는 실제로 있어야 함, 기능 문서마다 '관련 파일'"""
+    log("작업 안내서 (CLAUDE.md · docs/features)")
+    md = ROOT / "CLAUDE.md"
+    size = len(md.read_bytes())
+    check("CLAUDE.md가 12KB 이하 (기능별 내용은 docs/features/로)", size <= 12 * 1024, f"{size} bytes")
+    text = md.read_text(encoding="utf-8")
+    links = re.findall(r"\]\((docs/[^)#]+)\)", text)
+    missing = sorted({l for l in links if not (ROOT / l).exists()})
+    check("CLAUDE.md의 docs 링크가 모두 있음", links and not missing, missing)
+    feats = sorted((ROOT / "docs/features").glob("*.md"))
+    no_rel = [f.name for f in feats if "## 관련 파일" not in f.read_text(encoding="utf-8")]
+    check("기능 문서마다 '관련 파일' 목록이 있음", feats and not no_rel, no_rel)
+    unlinked = [f.name for f in feats if "docs/features/" + f.name not in text]
+    check("기능 문서가 모두 CLAUDE.md에서 링크됨", not unlinked, unlinked)
+
+def check_130():
+    """1.0.130 (사용자 요청 — 묶음 업데이트 · 코드 감사 남은 2건)
+
+    ① **음성 검색 사이트명 오인식** — "유튜브에서 넷플릭스 검색해 줘"가 사이트 지정 검색이 아니게 되고
+       지금 사이트(유튜브)에서 '유튜브에서 넷플릭스'를 검색하는 확인 창이 떴다. 앞쪽에서 사이트 이름+조사를
+       떼어낸 뒤의 검색어에 `isOnlySite`를 걸었기 때문 — `headSite`·`siteSearch`에서는 그 검사를 빼고
+       (`q == null || q.isEmpty()`만 막는다) `fill`에는 그대로 둔다.
+    ② **제어창 `비율`·`배속`도 선택 목록** — 화질 알약처럼 `PillMenu` 카드 하나에서 한 번에 고른다.
+       세 부작용 방지: 목록이 열려 있는 동안 3초 자동 숨김 멈춤(`holdListForList`/`releaseListAfterList`),
+       높이 제한·스크롤(`Pure.listHeight` — 화면의 62%, 최소 120dp), 뒤로 가기는 목록부터(`Pure.backStep`).
+    ③ **유튜브 간이 바(`yt_bar.js`) 완전 제거** — 파일·`Js.YT_BAR`·`YouTubeBar`·`features` 항목·
+       `MainActivity.onVideoControlBar`·`Bridge.setPlaySpeed`·웹 테스트·자가 점검 목록까지.
+    ④ **코드 감사 남은 2건** — `isHome`은 정확한 홈 주소(`HomeUrl`), `handleBack`은 단계 순서(`BackOrder`).
+    """
+    log("1.0.130 묶음 — 음성 검색·제어창 목록·yt_bar 제거·홈/뒤로가기 정리")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    vc_src = (jd / "VoiceCommand.java").read_text(encoding="utf-8")
+    vc = (jd / "VideoControls.java").read_text(encoding="utf-8")
+    vq = (jd / "VideoQuality.java").read_text(encoding="utf-8")
+    pm = (jd / "PillMenu.java").read_text(encoding="utf-8")
+    main = (jd / "MainActivity.java").read_text(encoding="utf-8")
+    feat = (jd / "Feature.java").read_text(encoding="utf-8")
+    hu = (jd / "HomeUrl.java").read_text(encoding="utf-8")
+    bo = (jd / "BackOrder.java").read_text(encoding="utf-8")
+    bridge = (jd / "Bridge.java").read_text(encoding="utf-8")
+    js_java = (jd / "Js.java").read_text(encoding="utf-8")
+    sc = (jd / "SelfCheck.java").read_text(encoding="utf-8")
+    hp = (jd / "HomePress.java").read_text(encoding="utf-8")
+    hr = (jd / "HomeRestore.java").read_text(encoding="utf-8")
+    ps = (jd / "PlaybackSpeed.java").read_text(encoding="utf-8")
+    chk_v = (ROOT / "tests/VoiceCommandCheck.java").read_text(encoding="utf-8")
+    chk_h = (ROOT / "tests/HomeUrlCheck.java").read_text(encoding="utf-8")
+    chk_b = (ROOT / "tests/BackOrderCheck.java").read_text(encoding="utf-8")
+    chk_p = (ROOT / "tests/PillMenuCheck.java").read_text(encoding="utf-8")
+    web = (ROOT / "tests/web/test_youtube.py").read_text(encoding="utf-8")
+    runner = (ROOT / "tests/run_tests.py").read_text(encoding="utf-8")
+    docs = (ROOT / "docs/features/video-fullscreen.md").read_text(encoding="utf-8")
+    docs_v = (ROOT / "docs/features/voice-command.md").read_text(encoding="utf-8")
+    docs_y = (ROOT / "docs/features/youtube.md").read_text(encoding="utf-8")
+    docs_c = (ROOT / "docs/features/core.md").read_text(encoding="utf-8")
+    vers = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    map_md = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+
+    # ---- ① 음성 검색: 뒤쪽 검색어에 isOnlySite를 걸지 않는다
+    pure = vc_src[vc_src.index("static final class Pure"):]
+    head = method_body(pure, "headSite") or ""
+    site = method_body(pure, "siteSearch") or ""
+    fill = method_body(pure, "fill") or ""
+    head_code = re.sub(r"//[^\n]*", "", head)   # 주석에 적힌 설명은 빼고 코드만 본다
+    check("headSite는 뒤 검색어에 isOnlySite를 걸지 않는다 (1.0.130)",
+          "isOnlySite" not in head_code and "!q.isEmpty()" in head_code, head_code[:300])
+    site_code = re.sub(r"//[^\n]*", "", site)
+    check("siteSearch도 isOnlySite를 걸지 않는다 — 빈 검색어만 막는다",
+          "isOnlySite" not in site_code and "if (q == null || q.isEmpty()) return null;" in site_code,
+          site_code[:400])
+    check("fill은 그대로 — '네이버에서 검색해 줘'(사이트 이름뿐)는 여전히 검색어 없음",
+          "isOnlySite(q)" in fill)
+    check("isOnlySite는 남아 있다 (fill·검색어 판단에 쓰임)", "static boolean isOnlySite(String q)" in pure)
+    check("VoiceCommandCheck에 회귀 테스트가 있다 (유튜브에서 넷플릭스 검색해 줘)",
+          "유튜브에서 넷플릭스 검색해 줘" in chk_v and '"넷플릭스"' in chk_v
+          and "네이버에서 다음 검색해 줘" in chk_v)
+
+    # ---- ② 제어창 목록: 비율·배속·화질이 같은 카드 하나
+    check("비율 알약은 순환 토글이 아니라 목록을 연다 (openAspectList)",
+          'aspectBtn.setOnClickListener(v -> openAspectList());' in vc
+          and 'setAspect((aspectMode + 1) % ASPECT_NAMES.length)' not in vc
+          and "showAspectDialog" not in vc and "setOnLongClickListener" not in vc)
+    check("배속 알약은 목록을 연다 (PlaybackSpeed → a.video.showSpeedList)",
+          "pill.setOnClickListener(v -> a.video.showSpeedList());" in ps
+          and "Pure.next(current())" not in ps and "setOnLongClickListener" not in ps)
+    check("화질도 같은 목록을 쓴다 (vc.list.show / showInfo)",
+          "vc.list.show(" in vq and "vc.list.showInfo(" in vq and "SheetUi.cardDialog" not in vq)
+    check("목록 카드는 PillMenu 한 곳 (SheetUi.card + cardChoice + scroll)",
+          "final class PillMenu {" in pm and "SheetUi.card(a, 24)" in pm
+          and "SheetUi.cardChoice(" in pm and "SheetUi.scroll(a, body)" in pm
+          and "SheetUi.cardDialog(a, card)" in pm)
+    check("목록 이름표는 폴드 전면에서도 한 줄 (ASPECT_LIST·짧은 꼬리)",
+          "static final String[] ASPECT_LIST" in vc and "꽉 채우기 · 끝 잘림" in vc
+          and "ASPECT_SHORT[aspectMode]" in vc)
+    check("세 목록이 만드는 자리: VideoControls.list 하나 (MainActivity 0줄)",
+          "final PillMenu list;" in vc and "new PillMenu(a, this::holdListForList, this::releaseListAfterList)" in vc
+          and "PillMenu" not in main)
+    # ②-1 3초 자동 숨김 멈춤·재시작
+    hold = method_body(vc, "holdListForList") or ""
+    rel = method_body(vc, "releaseListAfterList") or ""
+    check("목록이 열리면 3초 타이머를 멈춘다 (removeCallbacks(hideControls))",
+          "a.ui.removeCallbacks(hideControls);" in hold and "listHold = true;" in hold)
+    check("목록이 닫히면 3초 타이머를 다시 시작한다 (showControls)",
+          "listHold = false;" in rel and "showControls();" in rel)
+    check("PillMenu가 열림/닫힘을 그 두 곳으로 알린다 (onOpen·onDismiss → onClose)",
+          "if (onOpen != null) onOpen.run();" in pm
+          and "d.setOnDismissListener(" in pm and "if (onClose != null) onClose.run();" in pm)
+    check("제어창·목록을 통째로 숨길 때는 조용히 닫는다 (closeQuietly — 다시 띄우지 않음)",
+          "list.closeQuietly();" in (method_body(vc, "hideVideoControls") or "")
+          and "list.closeQuietly();" in (method_body(vc, "hideControlsQuietly") or "")
+          and "void closeQuietly() {" in pm and "silent = true;" in pm)
+    # ②-2 높이 제한·스크롤
+    check("목록 높이는 화면의 62%까지만 · 최소 120dp (Pure.listHeight)",
+          "static final float MAX_FRAC = 0.62f;" in pm and "static final int MIN_DP = 120;" in pm
+          and "static int listHeight(int contentPx, int fixedPx, int screenPx, int minPx) {" in pm)
+    check("높이를 실제로 잡는다 (capHeight → 목록 ScrollView 높이)",
+          "if (list != null) capHeight(card, list, 0);" in pm
+          and "int want = Pure.listHeight(content, fixed, screen, a.dp(Pure.MIN_DP));" in pm
+          and "list.setLayoutParams(lp);" in pm)
+    check("폭은 SheetUi.cardDialog(폭 = 화면폭−32dp, 최대 380dp) — 폴드 전면 344dp에서도 안 잘림",
+          "Dialog d = SheetUi.cardDialog(a, card);" in pm and "new FrameLayout.LayoutParams(" not in pm)
+    check("PillMenuCheck가 높이·✓ 자리를 확인", "PillMenu.Pure.listHeight" in chk_p
+          and "가로 화면에서도 최소 120dp" in chk_p)
+    # ②-3 뒤로 가기는 목록부터
+    check("뒤로 가기: 목록이 열려 있으면 목록부터 닫는다 (Pure.backStep → Pure.BACK_LIST)",
+          "static int backStep(boolean listOpen, boolean fullscreen, boolean immersive) {" in vc
+          and "if (listOpen) return BACK_LIST;" in vc
+          and "case Pure.BACK_LIST:" in (method_body(vc, "onBack") or "")
+          and "list.close();" in (method_body(vc, "onBack") or ""))
+    check("목록이 떠 있는지 = 타이머를 멈춘 상태이거나 창이 떠 있음 (listOpen)",
+          "return listHold || list.open();" in (method_body(vc, "listOpen") or ""))
+
+    # ---- ③ 유튜브 간이 바 완전 제거
+    gone = [f for f in ("yt_bar.js",) if (ROOT / "app/src/main/assets/js" / f).exists()]
+    check("assets/js/yt_bar.js 없음", not gone, gone)
+    check("YouTubeBar.java 없음", not (jd / "YouTubeBar.java").exists())
+    check("Js에 YT_BAR 없음 (읽지도 않음)", "YT_BAR" not in js_java and "yt_bar" not in js_java)
+    check("MainActivity에 YouTubeBar·ytBar·onVideoControlBar 없음",
+          "YouTubeBar" not in main and "ytBar" not in main and "onVideoControlBar" not in main)
+    check("features 목록에 ytBar 없음", "ytBar" not in main.split("features = Collections")[1][:800])
+    check("VideoControls가 onVideoControlBar를 부르지 않음", "a.onVideoControlBar(" not in vc)
+    check("Bridge.setPlaySpeed 없음 (칩 줄의 1×가 없어져 쓰는 곳이 없다)",
+          "void setPlaySpeed" not in bridge
+          and "setPlaySpeed" not in re.sub(r"//[^\n]*|/\*.*?\*/", "", ps, flags=re.S))
+    check("PlaybackSpeed.set이 ytBar를 부르지 않음", "ytBar" not in ps)
+    check("자가 점검 핵심 스크립트 목록에 yt_bar 없음",
+          '"yt_bar.js"' not in sc and "Js.YT_BAR" not in sc and "CORE_JS.length" in sc)
+    check("웹 테스트에서 test_yt_bar·test_yt_bar_inline 삭제",
+          "test_yt_bar" not in web and "YT_BAR_PAGE" not in web and "__mybYtBar" not in web)
+    check("run_tests.py의 JAVA_GROUPS에 YouTubeBar 없음", "YouTubeBar.java" not in runner)
+    check("video_seek.js는 남아 있다 (제어창 −10초·+10초가 쓴다)",
+          (JS_DIR / "video_seek.js").exists() and "Js.VIDEO_SEEK" in vc and "VIDEO_SEEK" in js_java)
+
+    # ---- ④ 홈 판별은 정확한 주소 (HomeUrl)
+    check("HomeUrl: 정확히 home.html + 쿼리·앵커만 허용 (startsWith 아님)",
+          'static final String HOME = "file:///android_asset/home.html";' in hu
+          and "return s.substring(0, cut).equals(HOME);" in hu)
+    check("MainActivity.isHome은 HomeUrl.isHome 한 줄", (method_body(main, "isHome") or "").strip()
+          == "return HomeUrl.isHome(url);")
+    check("HOME_URL도 HomeUrl.HOME 한 곳", "static final String HOME_URL = HomeUrl.HOME;" in main)
+    check("HomePress.isAsset은 HomeUrl로 (느슨한 검사를 한 곳에만)",
+          "return HomeUrl.isAsset(url);" in hp and "startsWith(\"file:///android_asset/\")" not in hp)
+    check("HomeRestore.reopenHome은 정확한 홈 주소", "return HomeUrl.isHome(again);" in hr)
+    check("HomeUrlCheck가 쿼리·앵커·비슷한 이름·다른 asset을 확인",
+          "HomeUrl.isHome" in chk_h and "settings.html" in chk_h and "#grid" in chk_h)
+    # ---- ④ 뒤로 가기는 단계 순서 (BackOrder)
+    check("Feature에 backStage 기본값 = PANEL", "default int backStage() {" in feat
+          and "return BackOrder.PANEL;" in feat)
+    check("BackOrder: PANEL → SCREEN 순서 한 곳", "static final int[] STAGES = {PANEL, SCREEN};" in bo
+          and "static int[] order(java.util.List<Feature> features) {" in bo)
+    check("handleBack은 BackOrder.order(features) 순서대로 묻는다 (창 먼저 → 화면 모드)",
+          "for (int i : BackOrder.order(features)) {" in (method_body(main, "handleBack") or "")
+          and "if (features.get(i).onBack()) return;" in (method_body(main, "handleBack") or ""))
+    check("handleBack 순서: 기능 → 주소창 → 웹 뒤로 가기 → 종료",
+          (lambda b: b.index("BackOrder.order(features)") < b.index("urlBar.hasFocus()")
+           < b.index("web.canGoBack()") < b.index("finish()"))(method_body(main, "handleBack") or "x"))
+    check("화면 모드(VideoControls)만 SCREEN 단계", "public int backStage() {" in vc
+          and "return BackOrder.SCREEN;" in vc)
+    check("BackOrderCheck가 순서·창 먼저 닫힘을 확인", "BackOrder.order" in chk_b
+          and "카드부터 닫힌다" in chk_b)
+    check("run_tests.py 표에 새 순수 클래스 셋 (--changed가 정적 검사만 돌리게)",
+          all(n in runner for n in ('"HomeUrl.java"', '"BackOrder.java"', '"PillMenu.java"')))
+
+    # ---- 문서
+    check("VERSIONS 머리말·구조 요약이 1.0.130을 가리킴",
+          "1.0.94 ~ 1.0.130" in vers and "지금 구조 한눈에 (1.0.130)" in vers
+          and "1.0.130" in vers.split("## 버전 표")[0])
+    rows = re.findall(r"^\| \*\*(1\.0\.\d+)\*\* \| (.+?) \| ", vers, re.M)
+    row = [r for r in rows if r[0] == "1.0.130"]
+    check("VERSIONS 1.0.130 행에 네 가지를 적음",
+          bool(row) and "isOnlySite" in row[0][1] and "PillMenu" in row[0][1]
+          and "yt_bar" in row[0][1] and "HomeUrl" in row[0][1] and "BackOrder" in row[0][1],
+          row[0][1][:120] if row else "표 없음")
+    check("기능 문서 video-fullscreen이 1.0.130 목록을 적음",
+          "1.0.130" in docs and "PillMenu" in docs and "listHeight" in docs and "backStep" in docs)
+    check("기능 문서 voice-command가 검색어 오인식 수정을 적음",
+          "1.0.130" in docs_v and "isOnlySite" in docs_v and "넷플릭스" in docs_v)
+    check("기능 문서 youtube가 칩 줄(yt_bar)을 없앤 것을 적고, 관련 파일·테스트 목록에서도 뺐다",
+          "1.0.130" in docs_y and "없앴다" in docs_y
+          and "- `YouTubeBar.java`" not in docs_y and "- `assets/js/yt_bar.js`" not in docs_y
+          and "test_yt_bar" not in docs_y)
+    check("기능 문서 core가 HomeUrl·BackOrder를 적음", "HomeUrl" in docs_c and "BackOrder" in docs_c)
+    check("README·파일 지도가 1.0.130을 적음", "1.0.130" in readme and "1.0.130" in map_md)
+    check("파일 지도에 PillMenu·HomeUrl·BackOrder 한 줄씩",
+          all(("`" + n + ".java`") in map_md for n in ("PillMenu", "HomeUrl", "BackOrder")))
+    check("파일 지도에 YouTubeBar가 없다", "YouTubeBar" not in map_md)
+    check("README에 유튜브 칩 줄 설명이 없다 (없앤 기능)", "__mybYtBar" not in readme
+          and "영상 위쪽 띠(맨 위 30%" not in readme)
+
+def check_stability_4():
+    """안정성 4건 (사용자 요청 — 탭 스크롤 복원 · 카드 닫기 터치 · 음성 검색어 · R8 설명)
+
+    ① 탭 전환 스크롤 복원은 **요청한 탭 id + 전체 주소(쿼리·프래그먼트 포함)** 가 모두 같을 때만 한다.
+       예전 `onPageFinished`는 `Pure.siteKey`만 비교해 같은 사이트의 **다른** 주소로 리다이렉트돼도
+       엉뚱한 위치로 튀었다. 예약(220ms)과 실제 `scrollTo` 직전에 두 번 확인하고, 탭 닫기·새 창·홈에서
+       예약을 지운다 — 늦게 살아난 옛 콜백은 단조 증가 번호로 죽는다(`TabManager.Pure.ScrollRestore`).
+    ② 열린 탭 카드의 닫기(✕)는 **보이는 아이콘 22dp 그대로**, 손가락이 닿는 영역만 48dp(`CLOSE_HIT_DP`).
+       넓힌 곳도 그 탭만 닫고 카드의 나머지는 탭을 바꾸며, 접근성 이름은 "탭 닫기".
+    ③ 음성 검색은 동사 뒤 꼬리를 **공손·청유 어미 목록**(`POLITE_ENDINGS`)으로만 자른다. 예전의
+       '24자 이내 + 허용 글자 집합'은 "검색어"의 `어`를 어미로 봐서 "서울시 검색어"를 "서울시"로 잘랐다.
+    ④ R8 주석이 지금 설정(`minifyEnabled true`·`shrinkResources true`)과 맞는다 — '지금은 쓰지 않는다'가 아니다.
+    """
+    log("안정성 4건 — 탭 스크롤 복원·카드 닫기 터치·음성 검색어·R8 설명")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    tm = (jd / "TabManager.java").read_text(encoding="utf-8")
+    vc = (jd / "VoiceCommand.java").read_text(encoding="utf-8")
+    pg = (ROOT / "app/proguard-rules.pro").read_text(encoding="utf-8")
+    gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+    chk_t = (ROOT / "tests/TabManagerCheck.java").read_text(encoding="utf-8")
+    chk_v = (ROOT / "tests/VoiceCommandCheck.java").read_text(encoding="utf-8")
+
+    # ---- ① 탭 전환 스크롤 복원: 탭 id + 전체 주소가 모두 같을 때만
+    no_c = lambda s: re.sub(r"//[^\n]*", "", s)          # 주석은 코드가 아니다
+    check("스크롤 복원 상태는 Pure.ScrollRestore 한 곳", "static final class ScrollRestore" in tm
+          and "private final Pure.ScrollRestore scrollRestore" in tm)
+    fin = no_c(method_body(tm, "onPageFinished") or "")
+    check("onPageFinished는 siteKey가 아니라 탭·전체 주소로 예약한다 (scrollRestore.schedule)",
+          "siteKey" not in fin and "scrollRestore.schedule(activeId, url)" in fin, fin[:200])
+    sched = no_c(method_body(tm, "schedule") or "")
+    apply = no_c(method_body(tm, "apply") or "")
+    check("예약할 때 탭 id·전체 주소를 모두 비교한다",
+          "pageTabId != reqTab" in sched and "sameUrl(pageUrl, reqUrl)" in sched)
+    check("지연 실행 직전에 탭 id·전체 주소를 다시 확인한다",
+          "nowTabId == tab" in apply and "sameUrl(nowUrl, url)" in apply)
+    check("복원 예약은 전용 scrollTask 하나 (removeCallbacks + postDelayed)",
+          "private final Runnable scrollTask = this::applyScrollRestore" in tm
+          and "postDelayed(scrollTask, SCROLL_RESTORE_DELAY_MS)" in tm
+          and "removeCallbacks(scrollTask)" in tm)
+    for m, why in (("newTab", "새 창"), ("closeAll", "모두 닫기")):
+        check(f"{why}에서 복원 예약을 지운다", "cancelScrollRestore()" in (method_body(tm, m) or ""))
+    close = method_body(tm, "closeTab") or ""
+    check("탭을 닫으면 그 탭의 복원 예약을 지운다", "cancelScrollRestore()" in close)
+    check("TabManagerCheck가 ① 같은 URL ② 리다이렉트 ③ 전환·닫기 세 경우를 확인",
+          "다른 URL" in chk_t and "탭을 바꾸면" in chk_t and "탭을 닫으면" in chk_t)
+
+    # ---- ② 카드 닫기 터치 영역 48dp (보이는 아이콘은 22dp 그대로)
+    check("닫기 손가락 영역 48dp·보이는 아이콘 22dp 상수",
+          "CLOSE_HIT_DP = 48" in tm and "CLOSE_ICON_DP = 22" in tm
+          and "a.dp(CLOSE_HIT_DP)" in tm and "a.dp(CLOSE_ICON_DP)" in tm)
+    check("넓힌 영역이 그 탭만 닫는다 (닫기 판에 onClick, 아이콘은 클릭 없음)",
+          "xHit.setOnClickListener(v -> closeTab(t.id))" in tm and "xBtn.setClickable(false)" in tm)
+    check("닫기 접근성 이름 '탭 닫기'", 'setContentDescription("탭 닫기")' in tm)
+
+    # ---- ③ 음성 검색어: 어미는 목록으로만 판정
+    pure_v = vc[vc.index("static final class Pure"):]
+    polite = no_c(method_body(pure_v, "isPoliteEnding") or "")
+    check("어미 판정은 글자 집합이 아니라 목록 (POLITE_ENDINGS)",
+          "POLITE_ENDINGS" in pure_v and "POLITE_ENDINGS" in polite and "allowed" not in polite, polite[:200])
+    check("허용 글자 집합 꼬리가 되돌아오지 않았다 (\"어\"·\"창\"을 어미로 보지 않음)",
+          "indexOf(tail.charAt" not in vc)
+    check("VoiceCommandCheck가 '서울시 검색어' 회귀를 확인",
+          "서울시 검색어" in chk_v and "서울시 검색어 검색해 줘" in chk_v and "아이유 검색해 줘" in chk_v)
+
+    # ---- ④ R8 설명은 지금 설정과 맞는다
+    head = pg.split("-keepattributes")[0]
+    check("R8 주석이 '적용 중' + minifyEnabled true 를 적는다",
+          "적용 중" in head and "minifyEnabled true" in head, head[:160])
+    check("R8 주석이 '지금은 쓰지 않는다'고 하지 않는다", "지금은 쓰지 않는다" not in pg)
+    check("build.gradle release는 minifyEnabled·shrinkResources true (주석 근거)",
+          re.search(r"minifyEnabled\s+true", gradle) is not None
+          and re.search(r"shrinkResources\s+true", gradle) is not None)
+    check("R8 보호 규칙은 그대로 (Bridge·@JavascriptInterface·진입점)",
+          "-keep class com.hsh.mybrowser.Bridge { *; }" in pg
+          and "@android.webkit.JavascriptInterface <methods>;" in pg
+          and "-keep class com.hsh.mybrowser.MainActivity" in pg)
+
+
+def check_237():
+    """2.0.37 — 2.0.35(0b9fc6a)로 되돌리고 **두 가지만** 얹었다.
+    ① 하단 8칸의 '이중 자막' 토글 칸 (사용자 지시 — 콘트롤 판넬 버튼만 유지)
+    ② 구글 TTS 404 수정 — 앱(Java)이 Referer 없이 받아 MediaPlayer로 재생, 실패하면 기기 TTS 0.9배속.
+    ※ 2.0.36에 함께 들어갔던 영상 전환(loadingVid)·teardown 정리·캐시 상한·BrowserWebView try/catch·
+      document.hidden은 사용자 지시로 **전부 되돌렸다** — 되살아나지 않았는지도 여기서 확인한다.
+    ※ 시스템 바·막대 숨김(ThemeHelper·FullscreenBar·VideoControls)은 손대지 않았다.
+    """
+    log("2.0.37 — 2.0.35 되돌림 + 하단 8칸 '이중 자막' 칸 + 구글 TTS 404 수정")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    raw = (JS_DIR / "ext_yt_lr.js").read_text(encoding="utf-8")
+    src = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("//"))
+    hub = (jd / "ExtensionHub.java").read_text(encoding="utf-8")
+    bars = (jd / "BrowserBars.java").read_text(encoding="utf-8")
+    vc = (jd / "VoiceCommand.java").read_text(encoding="utf-8")
+    fit = (jd / "TopBarFit.java").read_text(encoding="utf-8")
+    bw = (jd / "BrowserWebView.java").read_text(encoding="utf-8")
+    main = (jd / "MainActivity.java").read_text(encoding="utf-8")
+    web = (ROOT / "tests/web/test_youtube.py").read_text(encoding="utf-8")
+    chk_top = (ROOT / "tests/TopBarFitCheck.java").read_text(encoding="utf-8")
+    versions = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    yt_docs = (ROOT / "docs/features/youtube.md").read_text(encoding="utf-8")
+    core_docs = (ROOT / "docs/features/core.md").read_text(encoding="utf-8")
+    mp = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+
+    # ---- ⓪ 2.0.36 변경은 되돌렸다 (사용자 지시 "너가 수정한 부분 다 삭제")
+    check("영상 전환·teardown·캐시 상한·document.hidden은 되돌렸다 (2.0.35 그대로)",
+          "var loading = false;" in src and "loadingVid" not in src and "capCache" not in src
+          and "document.hidden" not in src and "clearTimers" not in src)
+    check("BrowserWebView는 2.0.35 그대로 (dlg.show() 감싸지 않음)",
+          "dlg.show();" in bw and "BadTokenException" not in bw)
+    check("읽어주기 일시정지(reader.ttsPause)도 넣지 않았다", "ttsPause()" not in hub)
+
+    # ---- ① 하단 8칸의 '이중 자막' 칸
+    flat = re.sub(r"\s+", " ", bars)
+    m = re.search(r"View\[\] items = \{([^}]*)\}", flat)
+    names = [x.strip() for x in m.group(1).split(",")] if m else []
+    check("하단 8칸 — 3번째가 '이중 자막' 칸(`a.extensions.buildBottomItem()`)",
+          names[:3] == ["a.backItem", "a.fwdItem", "subItem"] and len(names) == 8, names)
+    check("뒤로·앞으로·홈은 글자 없이 아이콘만 (labelShown=false)",
+          'bottomItem(a.backBtn, "뒤로", false,' in bars
+          and 'bottomItem(a.fwdBtn, "앞으로", false,' in bars
+          and 'bottomItem(a.homeBtn, "홈", false,' in bars)
+    check("마이크도 글자 없이 아이콘만 (VoiceCommand)",
+          'a.bars.barItem(R.drawable.ic_mic, "마이크", false,' in vc)
+    check("'이중 자막' 칸 = 자막 아이콘 + 두 줄 라벨 (누르면 켜기/끄기)",
+          'a.bars.twoLineItem(R.drawable.ic_subtitles, "이중\\n자막", v -> toggleFromBar())' in hub)
+    check("두 줄 라벨은 가운데 정렬·2줄 (setMaxLines(2), singleLine 아님)",
+          "t.setMaxLines(2);" in bars and "t.setLineSpacing(0, 0.95f);" in bars)
+    check("접근성은 라벨 글자 그대로 ('이중 자막') — 줄바꿈은 띄어쓰기로",
+          'label.replace("\\n", " ")' in bars)
+    check("켜짐/꺼짐 색은 다른 토글 칸과 같다 (BarItem.setTint → barPill·accent)",
+          "barItem.setTint(isOn(Pure.EXT_YT_LR), a.accent(), a.color(R.color.on_surface_variant));" in hub)
+    check("토글은 확장과 같은 저장값(setOn/isOn) — 확장 기능 창 스위치와 한 곳",
+          "setOn(Pure.EXT_YT_LR, on);" in hub and "refreshBarItem();" in hub
+          and "refreshBarItem();   // 하단 '이중 자막' 칸과 같은 저장값" in hub)
+    check("페이지 이동·복귀·테마에서 칸 색을 저장값에서 다시 읽는다 (onUrlChanged·onResume·onThemeChanged)",
+          "public void onUrlChanged(String url) {" in hub and "public void onResume() {" in hub
+          and "refreshBarItem();   // ThemeHelper가 라벨 색을 다시 칠한 뒤라" in hub)
+    check("아이콘은 새 벡터 하나 (ic_subtitles.xml — 다른 칸 아이콘을 돌려 쓰지 않는다)",
+          (ROOT / "app/src/main/res/drawable/ic_subtitles.xml").is_file()
+          and 'R.drawable.ic_subtitles' in hub and 'R.drawable.ic_translate' not in hub)
+    check("하단 칸 수 8 · 라벨 폭은 칸마다 (TopBarFit)",
+          "static final int NAV_COUNT = 8;" in fit and "static boolean navLabelFits(int screenDp, String label) {" in fit
+          and 'longest = Math.max(longest, line.length());' in fit)
+    check("TopBarFitCheck가 8칸·두 줄 라벨 폭을 확인한다",
+          "하단은 8칸" in chk_top and "\"이중\\n자막\"" in chk_top and "두 줄이 30dp 아낀다" in chk_top)
+    check("MainActivity 변경 0줄 (칸은 BrowserBars·ExtensionHub 안에서 끝난다)",
+          "a.extensions.buildBottomItem()" in bars and "extensions.buildBottomItem()" not in main)
+
+    # ---- ② 구글 TTS 404 수정 (앱이 Referer 없이 받아 MediaPlayer로 재생)
+    check("앱이 구글 번역 TTS 주소를 직접 받는다 (translate_tts · GTTS_URL)",
+          "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=" in hub
+          and "new URL(GTTS_URL + URLEncoder.encode(w, \"UTF-8\"))" in hub)
+    check("Referer를 보내지 않는다 (붙이면 구글 TTS가 404 — User-Agent만)",
+          'setRequestProperty("User-Agent"' in hub and '"Referer"' not in hub)
+    check("타임아웃 connect 3초 · read 4초 · HTTP 200 아님이면 실패 처리",
+          "conn.setConnectTimeout(3000);" in hub and "conn.setReadTimeout(4000);" in hub
+          and 'if (code != 200) throw new IOException("HTTP " + code);' in hub)
+    check("받은 mp3는 캐시 폴더 임시 파일로 쓰고 짧은 응답(404 본문)은 버린다",
+          'new File(a.getCacheDir(), "ytlr_tts_" + seq + ".mp3")' in hub
+          and "if (total < 512) throw new IOException(\"too short\");" in hub)
+    check("MediaPlayer(prepareAsync)로 재생", "mp.prepareAsync();" in hub
+          and "mp.setDataSource(f.getAbsolutePath());" in hub
+          and "AudioAttributes.CONTENT_TYPE_SPEECH" in hub)
+    check("실패하면 기기 TTS 0.9배속으로 폴백한다 (말을 잃지 않음)",
+          "private void fallbackToDeviceTts(int seq) {" in hub and "speakDevice(w);" in hub
+          and "tts.setSpeechRate(0.9f);" in hub and "new TextToSpeech(a, status ->" in hub)
+    check("새 발음이 오면 이전 다운로드·재생을 즉시 정리한다 (speakSeq)",
+          "final int seq = ++speakSeq;" in hub and "cancelGtts();" in hub
+          and "if (gttsConn != null) {" in hub and "mp.release();" in hub)
+    check("onDestroy에서도 MediaPlayer·임시 파일을 정리한다",
+          "public void onDestroy() {" in hub and "cancelGtts();" in hub
+          and "tts.shutdown();" in hub)
+    check("Bridge.speak 격리 가드는 그대로 (확장 켜짐 + 유튜브일 때만)",
+          "if (!a.extensions.isOn(ExtensionHub.Pure.EXT_YT_LR)) return;" in
+          (jd / "Bridge.java").read_text(encoding="utf-8"))
+    check("JS는 앱이 있으면 웹뷰 <audio>를 거치지 않고 speakWord(q)로 간다 (playGoogleTts만 수정)",
+          "if (window.MyBrowser && typeof window.MyBrowser.speak === 'function') { speakWord(q); return; }" in src
+          and "playAudioUrl(gUrl, onFail);" in src)
+    check("앱 브리지가 없는 웹 테스트 환경은 예전 <audio> 경로 그대로 (test_ext_yt_lr_backup이 본다)",
+          "var gUrl = 'https://translate.google.com/translate_tts" in src
+          and "async def test_ext_yt_lr_backup(" in web)
+
+    # ---- 문서
+    check("VERSIONS에 2.0.37 행(되돌림 + 두 가지만)이 있다",
+          "2.0.37" in versions and "하단 8칸" in versions and "translate_tts" in versions)
+    check("youtube 문서가 2.0.37 TTS 수정·칸을 적는다", "2.0.37" in yt_docs and "이중 자막" in yt_docs)
+    check("core 문서·파일 지도가 8칸을 적는다",
+          "8칸" in core_docs and "8칸" in mp)
+
+
+def check_syntax():
+    """assets/js 문법 검사 (node가 있을 때)"""
+    log("문법 검사")
+    node = shutil.which("node")
+    for f in sorted(JS_DIR.glob("*.js")):
+        if node:
+            r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+            check(f.name, r.returncode == 0, r.stderr.strip()[:200])
+
+def check_cleanup_1097():
+    """1.0.97: 구조 정리(다이어트) — 기능·동작은 그대로, 자리만 바뀌었다
+    - `BrowserMenu`(963줄) → 팝업 카드·번호 표(BrowserMenu) + 창들·항목 처리(MenuDialogs).
+      창 만드는 코드가 다시 BrowserMenu로 돌아가면 둘 다 다시 비대해진다.
+    - 검색 주소 만들기는 `SearchUrls.Pure` 한 곳 — 주소창(BrowserBars)·말로 검색(VoiceCommand)·
+      말로 추가(VoiceShortcutAdd)가 저마다 문자열을 들고 있지 않다.
+    - 한 번도 안 읽던 죽은 코드는 없다(AiAsk.buildButton·ToolsSheet.anyOn·SheetUi.grip)."""
+    log("구조 정리 (1.0.97 — BrowserMenu 분리·검색 주소 한 곳·죽은 코드)")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    menu = (jd / "BrowserMenu.java").read_text(encoding="utf-8")
+    dial = (jd / "MenuDialogs.java").read_text(encoding="utf-8")
+    check("메뉴 창은 MenuDialogs 한 파일 (BrowserMenu는 카드·번호 표·알림만)",
+          "final class MenuDialogs {" in dial and "implements Feature" not in dial
+          and "LinearLayout pageBody(" in dial and "private void showChoices(" in dial
+          and "LinearLayout pageBody(" not in menu and "showChoices(" not in menu
+          and "final MenuDialogs dialogs;" in menu)
+    check("항목 처리(handle)는 MenuDialogs — BrowserMenu는 dialogs.handle로 부름",
+          "boolean handle(int id)" in dial and "dialogs.handle(id)" in menu
+          and "boolean handle(int id)" not in menu)
+
+    s = (jd / "SearchUrls.java").read_text(encoding="utf-8")
+    bb = (jd / "BrowserBars.java").read_text(encoding="utf-8")
+    vc = (jd / "VoiceCommand.java").read_text(encoding="utf-8")
+    vs = (jd / "VoiceShortcutAdd.java").read_text(encoding="utf-8")
+    check("검색 주소는 SearchUrls.Pure 한 곳 (주소창·말로 검색·말로 추가가 같은 표를 씀)",
+          "static String byEngine(" in s and "static String siteSearch(" in s
+          and "static String daumFree(" in s
+          and "return SearchUrls.Pure.byEngine(a.engineKey(), q);" in bb
+          and "SearchUrls.Pure.siteSearch(" in vc and "SEARCH_URLS" not in vc
+          and "SearchUrls.Pure.daumFree(" in vs and "DAUM_SEARCH" not in vs)
+    check("순수 확인 SearchUrlsCheck (옛 주소 문자열 그대로)",
+          "SearchUrls.Pure.byEngine" in (ROOT / "tests/SearchUrlsCheck.java").read_text(encoding="utf-8"))
+
+    ai = (jd / "AiAsk.java").read_text(encoding="utf-8")
+    tools = (jd / "ToolsSheet.java").read_text(encoding="utf-8")
+    sheet = (jd / "SheetUi.java").read_text(encoding="utf-8")
+    check("죽은 코드 없음 (buildButton·anyOn·grip)",
+          "buildButton(" not in ai and "anyOn(" not in tools and "static LinearLayout grip(" not in sheet)
+    check("한 번도 안 쓰던 리소스 없음 (ic_folder_add · ic_bg · primary_container)",
+          not (ROOT / "app/src/main/res/drawable/ic_folder_add.xml").exists()
+          and "ic_bg" not in (ROOT / "app/src/main/res/values/colors.xml").read_text(encoding="utf-8")
+          and "primary_container" not in (ROOT / "app/src/main/res/values/colors.xml").read_text(encoding="utf-8")
+          and "primary_container" not in (ROOT / "app/src/main/res/values-night/colors.xml").read_text(encoding="utf-8"))
+
+def check_js_guards_125():
+    """1.0.125 (사용자 제보): 유튜브에서 제어창 화질 알약이 '화질'에서 안 바뀐다
+
+    `video_quality.js`의 가드가 `window.__mybQi`였는데, 앱은 유튜브 페이지마다 `yt_quality.js`를
+    먼저 넣고(onPageFinished → YouTubeTools) 그 파일이 같은 `__mybQi`를 1로 세운다 → 화질 알약
+    스크립트는 `if (window.__mybQi) return;`에서 통째로 건너뛰어져 `__mybQuality`·`__mybQualitySet`가
+    아예 정의되지 않았다(유튜브가 아닌 사이트는 yt_quality가 유튜브가 아니라 먼저 return 해서 무사).
+    가드를 `__mybVqi`로 옮기고, assets/js 전체에서 가드 이름이 겹치지 않게 회귀 검사를 둔다.
+    """
+    log("중복 실행 방지 변수(가드) 이름 충돌 (1.0.125)")
+    guards = js_guard_names()
+    by = {}
+    for f, names in guards.items():
+        for n in names:
+            by.setdefault(n, []).append(f)
+    dup = {n: fs for n, fs in by.items() if len(fs) > 1}
+    check("가드를 쓰는 스크립트를 다 찾음 (검사가 헛돌지 않게 15개 이상)", len(guards) >= 15, len(guards))
+    check("assets/js에서 가드 변수 이름이 파일마다 다름 (겹치면 뒤 스크립트가 통째로 안 돎)", not dup,
+          dict(sorted(dup.items())))
+
+    vq = (JS_DIR / "video_quality.js").read_text(encoding="utf-8")
+    yq = (JS_DIR / "yt_quality.js").read_text(encoding="utf-8")
+    # 주석에는 사고 설명으로 __mybQi가 나오므로 코드만 본다 (// 와 /* */ 주석을 뺀 나머지)
+    vq_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", vq, flags=re.S)
+    check("video_quality.js 가드는 __mybVqi (yt_quality.js의 __mybQi와 다른 이름)",
+          "if (window.__mybVqi) return;" in vq_code and "window.__mybVqi = 1;" in vq_code
+          and "__mybQi" not in vq_code)
+    check("yt_quality.js는 자기 가드 __mybQi를 그대로 씀 (이름을 바꾸지 않음 — 폰에 남은 상태와 무관하게 안전)",
+          "window.__mybQi" in yq and "__mybVqi" not in yq)
+    check("화질 알약은 여전히 __mybQuality·__mybQualitySet를 내놓음",
+          "window.__mybQuality = report;" in vq and "window.__mybQualitySet = set;" in vq)
+
+    # 앱이 두 스크립트를 넣는 자리: 유튜브 화질 자동 적용(onPageFinished)이 화질 알약보다 먼저다
+    yt = (ROOT / "app/src/main/java/com/hsh/mybrowser/YouTubeTools.java").read_text(encoding="utf-8")
+    vqual = (ROOT / "app/src/main/java/com/hsh/mybrowser/VideoQuality.java").read_text(encoding="utf-8")
+    check("앱은 유튜브 페이지마다 yt_quality.js를 먼저 넣고, 화질 알약은 그 뒤에 넣는다 (충돌이 났던 순서)",
+          "Js.YT_QUALITY" in yt and "Js.VIDEO_QUALITY" in vqual)
+
+    # 확인·문서
+    web = (ROOT / "tests/web/test_video.py").read_text(encoding="utf-8")
+    check("웹 테스트가 yt_quality.js 먼저 → video_quality.js 순서로 넣어 보고 __mybQuality를 확인 (1.0.125)",
+          'both = js("yt_quality.js") + Q' in web and "1.0.125" in web and "[1, 1]" in web)
+    vers = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    docs = (ROOT / "docs/features/video-fullscreen.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| \*\*(1\.0\.\d+)\*\* \| (.+?) \| ", vers, re.M)
+    row = [r for r in rows if r[0] == "1.0.125"]
+    check("VERSIONS 1.0.125 행에 가드 충돌 수정을 적음",
+          bool(row) and "__mybVqi" in row[0][1] and "__mybQi" in row[0][1], row[0][1][:80] if row else "표 없음")
+    check("기능 문서가 1.0.125(가드 이름 충돌)를 적음",
+          "1.0.125" in docs and "__mybVqi" in docs and "__mybQi" in docs)
+
+def check_self_check_127():
+    """1.0.127 (사용자 요청) — 더보기 › 앱 설정 › 자가 점검
+
+    앱 안에서 바로 다섯 가지(+화면 레이아웃)를 점검해 둥근 카드에 `✓/✕`와 `N/6 통과`로 보여 준다.
+    ① 홈 바로가기·Bridge ② 핵심 JS 자산·웹뷰 응답 ③ 테마·웹 다크(임시 토글 후 즉시 원복)
+    ④ 전체화면 ⛶ 판별·층 참조 ⑤ JS 가드 겹침 ⑥ 화면 레이아웃 맞춤 — 사용자 추가 요청으로
+    지금 화면의 실제 widthDp×heightDp·화면 구분(전면/펼친 세로/펼친 가로)과 상단 줄·카드 폭 여유.
+
+    ※ 점검 중 설정을 바꾸는 곳은 웹 다크 저장값 하나뿐이고 같은 함수 안에서 `commit()`으로 되돌린다.
+    ※ `MainActivity` 0줄 — `MenuDialogs`가 `SelfCheck.show(a)`를 부르고 결과 카드를 `track`한다.
+    """
+    log("앱 내 자가 점검 (1.0.127)")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    sc = (jd / "SelfCheck.java").read_text(encoding="utf-8")
+    main = (jd / "MainActivity.java").read_text(encoding="utf-8")
+    menu = (jd / "BrowserMenu.java").read_text(encoding="utf-8")
+    dial = (jd / "MenuDialogs.java").read_text(encoding="utf-8")
+    chk = (ROOT / "tests/SelfCheckCheck.java").read_text(encoding="utf-8")
+    runner = (ROOT / "tests/run_tests.py").read_text(encoding="utf-8")
+    vers = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    map_md = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+    menu_doc = (ROOT / "docs/features/menu.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    # ---- ① 앱 설정 맨 아래 줄 → 둥근 카드
+    app_body = method_body(dial, "appBody") or ""
+    check("앱 설정 목록 맨 아래에 '자가 점검' 줄", "\"자가 점검\"" in app_body
+          and app_body.index("\"방문기록·쿠키 지우기\"") < app_body.index("\"자가 점검\""),
+          app_body[-300:])
+    check("그 줄이 M_SELF_CHECK를 부르고, 번호는 BrowserMenu 한 곳에",
+          "BrowserMenu.M_SELF_CHECK" in app_body and "M_SELF_CHECK = 37" in menu)
+    handle = method_body(dial, "handle") or ""
+    check("handle(M_SELF_CHECK)이 SelfCheck.show(a)를 띄우고 track으로 함께 닫음",
+          "case BrowserMenu.M_SELF_CHECK:" in handle and "track(SelfCheck.show(a))" in handle)
+    check("결과 카드는 SheetUi.cardDialog 둥근 카드", "SheetUi.cardDialog(a, card)" in sc)
+    check("MainActivity 0줄 (기능 목록에도 넣지 않음 — Feature 아님)",
+          "SelfCheck" not in main and "implements Feature" not in sc)
+
+    # ---- ② 여섯 항목 + 웹뷰 응답 기다리기 + 임시 토글 원복
+    names_body = sc[sc.index("static final String[] NAMES"):]
+    names_body = names_body[:names_body.index("};")]
+    items = re.findall(r'"([^"]+)"', names_body)
+    check("점검 항목 여덟 가지 (기본 여섯 + 탭·확장 + 현재 페이지 실시간 진단)",
+          len(items) == 8 and items[0] == "홈 바로가기 · Bridge"
+          and items[1] == "핵심 JS 자산 · 웹뷰 실행" and items[2] == "테마 · 웹 다크 모드 연동"
+          and items[3] == "전체화면 ⛶ 제어 · 복구" and items[4] == "JS 가드 충돌 점검"
+          and items[5] == "화면 레이아웃 맞춤"
+          and items[6] == "열린 탭 · 확장 허브"
+          and items[7] == "현재 페이지 실시간 진단", items)
+    check("핵심 스크립트 5개를 Js가 읽은 글자와 짝지어 확인 (1.0.130: yt_bar.js 제거)",
+          all(n in sc for n in ("web_dark.js", "video_quality.js",
+                                "yt_unmute.js", "translate_pick.js", "video_speed.js"))
+          and all(n in sc for n in ("Js.WEB_DARK", "Js.VIDEO_QUALITY",
+                                    "Js.YT_UNMUTE", "Js.TRANSLATE", "Js.VIDEO_SPEED"))
+          and '"yt_bar.js"' not in sc and "Js.YT_BAR" not in sc)
+    check("웹뷰가 응답하지 않으면 실패로 마무리 (PROBE_TIMEOUT_MS·postDelayed)",
+          "PROBE_TIMEOUT_MS = 2500" in sc and "a.ui.postDelayed(" in sc
+          and "evaluateJavascript(Pure.PROBE_JS" in sc and "웹뷰 응답 없음" in sc)
+    check("웹 다크는 저장값만 잠깐 뒤집었다가 commit으로 즉시 원복 (WebDarkMode.set을 부르지 않음)",
+          "putBoolean(Prefs.WEB_DARK, !on).commit()" in sc
+          and "putBoolean(Prefs.WEB_DARK, on).commit()" in sc
+          and "a.webDark.set(" not in sc and "a.webDark.apply" not in sc)
+    check("전체화면 항목은 실제 Pure 규칙 + 지금 층 참조를 봄",
+          "fullscreenRules()" in sc and "a.overlay" in sc and "a.topBar" in sc and "a.bottomBar" in sc)
+
+    # ---- ③ 화면 레이아웃 맞춤 (사용자 추가 요청)
+    check("지금 화면의 실제 widthDp×heightDp를 잰다 (DisplayMetrics·density)",
+          "getDisplayMetrics()" in sc and "m.widthPixels / m.density" in sc
+          and "m.heightPixels / m.density" in sc)
+    pure = sc[sc.index("static final class Pure {"):]
+    check("화면 구분: 전면(좁은 화면)·전면 가로·펼친 세로·펼친 가로",
+          all(k in pure for k in ("전면(좁은 화면)", "전면 가로", "펼친 세로", "펼친 가로"))
+          and "static String screenKind(int widthDp, int heightDp)" in pure
+          and "Math.min(widthDp, heightDp) < WIDE_DP" in pure)
+    check("상단 줄은 TopBarFit, 카드 폭은 SheetUi.cardWidth 규칙으로 확인",
+          "TopBarFit.fits(screenDp, true)" in pure and "static boolean topBarFits(int screenDp)" in pure
+          and "SheetUi.cardWidth(a)" in sc and "static int sheetWidthDp(int screenDp)" in pure
+          and "static boolean sheetFits(int screenDp)" in pure)
+    check("가장 좁은 폴드 전면 344dp도 함께 본다", "narrowestFits()" in pure
+          and "TopBarFit.NARROW_SCREEN_DP" in pure and "Pure.narrowestFits()" in sc)
+    check("화면 항목이 카드에 실제 dp 값과 카드 폭을 보여 줌",
+          '"×" + h + "dp' in sc and '· 카드 "' in sc)
+    check("항목 목록은 카드 안 스크롤 + capCard (전면 가로처럼 짧은 화면에서도 닫기 버튼이 남음)",
+          "SheetUi.scroll(a, list)" in sc and "SheetUi.capCard(a, card, listScroll)" in sc)
+
+    # ---- ④ Pure는 안드로이드 없이 돈다 (ClassFormatError 방지)
+    check("Pure 안에는 안드로이드 클래스·MainActivity가 없음",
+          not re.search(r"android\.|JSONArray|MainActivity|a\.prefs|a\.web\b", pure))
+
+    # ---- ⑤ 테스트·문서
+    check("tests/SelfCheckCheck.java가 Pure를 확인", "SelfCheck.Pure" in chk and "1.0.127" in chk
+          and "screenKind" in chk and "narrowestFits" in chk)
+    check("run_tests.py가 SelfCheck.java를 정적 검사 파일로 알고 있음",
+          '"SelfCheck.java"' in runner)
+    rows = re.findall(r"^\| \*\*(1\.0\.\d+)\*\* \| (.+?) \| ", vers, re.M)
+    row = [r for r in rows if r[0] == "1.0.127"]
+    check("VERSIONS 1.0.127 행에 자가 점검·화면 맞춤을 적음",
+          bool(row) and "자가 점검" in row[0][1] and "화면" in row[0][1], row[0][1][:80] if row else "표 없음")
+    check("VERSIONS 머리말이 1.0.130을 가리킴",
+          "1.0.94 ~ 1.0.130" in vers and "지금 구조 한눈에 (1.0.130)" in vers)
+    check("파일 지도에 SelfCheck.java 한 줄", "`SelfCheck.java`" in map_md and "1.0.127" in map_md)
+    check("기능 문서(menu.md)에 자가 점검 절과 관련 파일", "1.0.127" in menu_doc
+          and "자가 점검" in menu_doc and "`SelfCheck.java`" in menu_doc)
+    check("README에 자가 점검 한 줄", "자가 점검" in readme and "1.0.127" in readme)
+
+
+def check_225():
+    """2.0.25 (사용자 요청 — 녹화 45726 + "5번도 같이 진행"): 상단 바 개편 · 유튜브 광고 2단계 · 사진 글 터치 번쩍임 · 웹 alert 카드 · 화질 720p 제한
+
+    ① **상단 바**: 방패(🛡)를 빼고 `⇊`·`⛶`를 알약 안 `↻`·`→` 사이로 — `[탭 · 주소 … · ☆ · ↻ · ⇊ · ⛶ · →] · 🌙`.
+       광고 차단은 `더보기 › 광고 차단`(M_ADBLOCK)에 그대로. `TopBarFit.fixedDp` = 250dp(방패 34dp가 주소창 몫).
+    ② **유튜브 광고 2단계**: 감지 보강(`ytm-ad-overlay` 태그·클래스, `.ytp-ad-module`, 건너뛰기 버튼 — 플레이어 안만,
+       피드·홈 제외) + 2회까지 새로고침 → 그 뒤에는 **음소거 + 16배속 + 자동 건너뛰기**, 끝나면 원래 muted·rate 복원.
+    ③ **사진 글 터치 번쩍임**: `tap_highlight.js`(새 Feature `TapHighlight`) — 이미지·이미지 링크에만, 전체 요소 아님.
+    ④ **웹 alert·confirm**: `BrowserWebView.Chrome`이 `SheetUi.cardDialog` 둥근 카드로, 어떻게 닫혀도 `result` 한 번.
+    ⑤ **화질 720p 제한**(2.0.25) — 2.0.63 '화질 색감 조절'로 바꾸며 뺐다(남아 있지 않은지 확인).
+    """
+    log("2.0.25 묶음 — 상단 바 개편·유튜브 광고 2단계·터치 번쩍임·alert 카드·화질 720p")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    bars = (jd / "BrowserBars.java").read_text(encoding="utf-8")
+    main = (jd / "MainActivity.java").read_text(encoding="utf-8")
+    menu = (jd / "BrowserMenu.java").read_text(encoding="utf-8")
+    fit = (jd / "TopBarFit.java").read_text(encoding="utf-8")
+    ad = (jd / "AdBlock.java").read_text(encoding="utf-8")
+    yt_js = (JS_DIR / "yt_ad_reload.js").read_text(encoding="utf-8")
+    bw = (jd / "BrowserWebView.java").read_text(encoding="utf-8")
+    fx = (jd / "VideoFx.java").read_text(encoding="utf-8")
+    fx_js = (JS_DIR / "video_fx.js").read_text(encoding="utf-8")
+    pr = (jd / "Prefs.java").read_text(encoding="utf-8")
+    js_java = (jd / "Js.java").read_text(encoding="utf-8")
+    tap = (jd / "TapHighlight.java").read_text(encoding="utf-8")
+    tap_js = (JS_DIR / "tap_highlight.js").read_text(encoding="utf-8")
+    chk_top = (ROOT / "tests/TopBarFitCheck.java").read_text(encoding="utf-8")
+    chk_fx = (ROOT / "tests/VideoFxCheck.java").read_text(encoding="utf-8")
+    web_yt = (ROOT / "tests/web/test_youtube.py").read_text(encoding="utf-8")
+    web_fx = (ROOT / "tests/web/test_video_fx.py").read_text(encoding="utf-8")
+    web_misc = (ROOT / "tests/web/test_misc.py").read_text(encoding="utf-8")
+    docs_yt = (ROOT / "docs/features/youtube.md").read_text(encoding="utf-8")
+    docs_fx = (ROOT / "docs/features/video-fx.md").read_text(encoding="utf-8")
+    docs_core = (ROOT / "docs/features/core.md").read_text(encoding="utf-8")
+    docs_fb = (ROOT / "docs/features/fullscreen-bar.md").read_text(encoding="utf-8")
+
+    # ---- ① 상단 바 개편 (방패 제거 + ⇊·⛶ 알약 안으로)
+    check("상단 바에서 방패를 뺐다 (뷰·갱신 함수·배지 모두 없음)",
+          "shieldBox" not in bars and "shieldIcon" not in bars and "shieldBadge" not in bars
+          and "shieldBox" not in main and "updateShield" not in bars)
+    check("광고 차단 기능은 더보기 안에 그대로 (M_ADBLOCK + 방패 창)",
+          "M_ADBLOCK = 10" in menu and "toggleRow(M_ADBLOCK, R.drawable.ic_shield" in menu
+          and "void showShieldDialog() {" in menu and "case BrowserMenu.M_ADBLOCK:" in (jd / "MenuDialogs.java").read_text(encoding="utf-8"))
+    chk = bars[bars.index("a.starBtn = a.shortcuts.buildStarButton();"):]
+    order = [chk.find(x) for x in ("a.starBtn", "a.reloadBtn", "a.autoScroll.buildTopButton()",
+                                   "a.urlPill.addView(a.fsFab,", "a.urlPill.addView(a.goBox,")]
+    check("알약 안 순서 = ☆ · ↻ · ⇊ · ⛶ · → (모두 -1 아님 · 차례대로)",
+          all(i >= 0 for i in order) and order == sorted(order), order)
+    check("🌙만 알약 밖 (topBar에 webDark)", "a.topBar.addView(a.webDark.buildTopButton()" in bars
+          and "a.topBar.addView(a.autoScroll.buildTopButton()" not in bars)
+    check("TopBarFit 고정 폭 = 250dp (방패 칸 없음)", "static int fixedDp(boolean shortsChip) {" in fit
+          and "SHIELD_DP" not in fit and "AUTO_MARGIN_DP" not in fit)
+    check("TopBarFitCheck가 250dp·344dp 주소창 94dp를 확인",
+          "TopBarFit.fixedDp(false)" in chk_top and "344 - 250" in chk_top)
+    check("applyBarMode가 방패를 만지지 않는다", "shieldBox" not in (method_body(bars, "applyBarMode") or ""))
+
+    # ---- ② 유튜브 광고 새로고침 전용 (2단계 16배속·음소거 제거 — 사용자 요청)
+    check("감지 보강 — 모바일 광고 덮개·광고 모듈·건너뛰기 버튼", "ytm-ad-overlay, .ytm-ad-overlay" in yt_js
+          and ".ytp-ad-module" in yt_js and ".ytp-skip-ad-button" in yt_js)
+    check("플레이어 안 광고만 · 피드/홈은 제외 (태그·클래스 둘 다)",
+          "el.closest('.html5-video-player, #movie_player, .html5-video-container')" in yt_js
+          and "FEED_NAMES.map(function (n) { return '.' + n; }).join(',')" in yt_js
+          and "if (inFeed(el)) continue;" in yt_js)
+    check("새로고침 전용 (기본 무제한 · 옵션 켜면 MAX 5 · CONFIRM 1초 · 16배속/음소거 없음)",
+          "MAX = 5" in yt_js and "CONFIRM = 1000" in yt_js and "var limitOn = false" in yt_js
+          and "if (limitOn && (e.count || 0) >= MAX) {" in yt_js and "notice('limit', e.count || 0); }" in yt_js   # 2.0.80: 제한을 켰을 때만 5번에서 멈춤
+          and "window.__mybYtAdLimit = function (x)" in yt_js
+          and "playbackRate = SPEED" not in yt_js and "startFx" not in yt_js)
+    check("웹 테스트가 감지·새로고침 전용을 확인 (test_yt_ad_reload_no_fx·detect)",
+          "test_yt_ad_reload_no_fx" in web_yt and "test_yt_ad_reload_detect" in web_yt)
+
+    # ---- ③ 사진 글 터치 번쩍임
+    check("tap_highlight.js가 있고 Js가 읽는다", (JS_DIR / "tap_highlight.js").exists()
+          and 'read(c, "tap_highlight.js")' in js_java and "TAP_HIGHLIGHT" in js_java)
+    check("TapHighlight는 Feature (파일 하나 = 기능 하나) + features 목록",
+          "final class TapHighlight implements Feature {" in tap
+          and "final TapHighlight tapHighlight = new TapHighlight(this);" in main
+          and "webDark, tapHighlight" in main)   # 2.0.47: 뒤에 crashLog가 붙는다
+    check("홈에는 넣지 않는다", "MainActivity.isHome(url) ? \"\" : Js.TAP_HIGHLIGHT" in tap)
+    check("이미지·이미지 링크에만 (전체 요소 * 아님) · 규칙 둘로 나눠 :has 무시 대비",
+          "-webkit-tap-highlight-color:transparent !important" in tap_js
+          and "img,picture,video,canvas,a img" in tap_js and "a:has(img)" in tap_js
+          and "*{" not in tap_js)
+    check("웹 테스트가 이미지 투명·글 링크 그대로를 확인", "test_tap_highlight" in web_misc
+          and "일반 글 링크의 눌림 표시는 그대로" in web_misc)
+    check("기능 문서 core가 터치 번쩍임을 적음", "2.0.25" in docs_core and "tap_highlight" in docs_core)
+
+    # ---- ④ 웹 alert·confirm → 둥근 카드
+    check("onJsAlert·onJsConfirm을 우리 카드로 (true를 돌려 시스템 창을 막는다)",
+          "public boolean onJsAlert(WebView view, String url, String message, JsResult result) {" in bw
+          and "public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {" in bw
+          and "jsDialog(url, message, false, result);" in bw and "jsDialog(url, message, true, result);" in bw)
+    jsd = method_body(bw, "jsDialog") or ""
+    check("카드는 SheetUi.cardDialog (폴드 전면에서도 안 잘림)", "SheetUi.cardDialog(a, card)" in jsd
+          and "SheetUi.capCard(a, card, sv);" in jsd)
+    check("어떻게 닫혀도 result에 한 번만 (answerJs + setOnDismissListener)",
+          "private static void answerJs(boolean[] done, JsResult result, boolean ok) {" in bw
+          and "if (done[0]) return;" in bw
+          and "dlg.setOnDismissListener(x -> answerJs(done, result, false));" in jsd)
+    check("확인/취소 버튼이 있다 (confirm = [취소] [확인])",
+          "SheetUi.buttons(a, \"취소\", no, \"확인\"" in jsd and "SheetUi.button(a, \"확인\"" in jsd)
+    check("기능 문서 core가 alert 카드를 적음", "onJsAlert" in docs_core and "answerJs" in docs_core)
+
+    # ---- ⑤ (2.0.63) 화질 개선의 720p 제한은 '화질 색감 조절'로 바뀌며 뺐다 (사용자: 색감 조절엔 필요 없음)
+    check("720p 제한이 남아 있지 않다 (설정·창·JS 모두)", "max720" not in fx and "720p 이하" not in fx
+          and "max720" not in fx_js and "function fit(v)" not in fx_js)
+    check("VideoFxCheck·웹 테스트가 새 막대(감마·색온도·노이즈)를 확인", "gm" in chk_fx and "test_video_fx_grade" in web_fx)
+
+    # ---- 문서
+    check("fullscreen-bar 문서가 2.0.25 덮기를 적음", "2.0.25" in docs_fb and "overlayMode" in docs_fb
+          and "topHiddenY" in docs_fb and "navReserve" in docs_fb)

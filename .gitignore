@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+__pycache__/
+*.pyc
+
+# 전용 릴리스 키스토어·비밀번호는 git에 올리지 않는다 (local.properties도 제외)
+*.keystore
+*.jks

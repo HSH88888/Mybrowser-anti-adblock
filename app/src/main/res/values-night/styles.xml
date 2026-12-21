@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 어두운 바탕 테마. 앱 설정에서 '다크'를 고르면 시스템 설정과 상관없이 이 자원을 씀
+         (MainActivity.attachBaseContext가 uiMode를 덮어씀 → WebView의 prefers-color-scheme도 따라감) -->
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#8AB4F8</item>
+        <item name="android:colorAccent">#8AB4F8</item>
+        <item name="android:statusBarColor">#12151B</item>
+        <item name="android:navigationBarColor">#12151B</item>
+        <item name="android:windowBackground">#12151B</item>
+    </style>
+</resources>

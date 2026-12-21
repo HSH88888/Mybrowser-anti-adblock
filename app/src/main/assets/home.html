@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>홈</title>
+<style>
+  :root {
+    --c: #1667D9;
+    --bg: #F6F8FB;
+    --surface: #FFFFFF;
+    --outline: #E3E7ED;
+    --text: #101318;
+    --text2: #5F6875;
+    --tile: #F0F2F6;
+    --muted: #9AA3B2;
+    --chip: #E8F0FE;
+    --folder: rgba(95,104,117,.13);   /* 1.0.90: 폴더 타일 바탕 (반투명 둥근 네모) */
+    --accent-text: #1667D9;   /* 어두운 바탕에서는 밝은 파랑으로 (글자 대비) */
+    --on-accent: #FFFFFF;     /* 강조색을 바탕으로 칠한 배지·버튼의 글자 */
+    --shadow: 0 1px 3px rgba(16,19,24,.07);
+  }
+  /* 앱이 고른 테마(화이트·다크)를 JS가 data-theme으로 알려 줌 — 휴대폰 설정과 달라도 맞춤 */
+  :root[data-theme="dark"] {
+    --bg: #12151B;
+    --surface: #191D24;
+    --outline: #2E343D;
+    --text: #E7EAF0;
+    --text2: #AFB8C6;
+    --tile: #232830;
+    --muted: #AFB8C6;
+    --chip: #223A5E;
+    --folder: rgba(175,184,198,.16);
+    --accent-text: #8AB4F8;
+    --on-accent: #0B1220;
+    --shadow: none;
+  }
+  /* 2.0.72 누아르 — 흑백만, 가죽결 바탕(겹친 대각 줄 무늬) + 은색 테두리 한 줄.
+     사이트 아이콘(파비콘) 그림·모양은 건드리지 않고 칸 바깥에 은색 고리만 두른다 (box-shadow: 그림을 줄이지 않음) */
+  :root[data-theme="noir"] {
+    --c: #DCDCDC;
+    --bg: #0B0B0B;
+    --surface: #111111;
+    --outline: #2E2E2E;
+    --text: #EDEDED;
+    --text2: #A8A8A8;
+    --tile: #181818;
+    --muted: #A8A8A8;
+    --chip: #2A2A2A;
+    --folder: rgba(237,237,237,.08);
+    --accent-text: #DCDCDC;
+    --on-accent: #000000;
+    --shadow: none;
+    --silver: #8D8D8D;
+  }
+  :root[data-theme="noir"] body {
+    background-color: #0B0B0B;
+    background-image:
+      linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,0) 42%),
+      repeating-linear-gradient(45deg, rgba(0,0,0,.55) 0 1px, rgba(0,0,0,0) 1px 7px),
+      repeating-linear-gradient(-45deg, rgba(0,0,0,.55) 0 1px, rgba(0,0,0,0) 1px 7px),
+      repeating-linear-gradient(45deg, rgba(255,255,255,.03) 1px 1.8px, rgba(0,0,0,0) 1.8px 7px);
+    letter-spacing: .02em;
+  }
+  :root[data-theme="noir"] .icon { box-shadow: 0 0 0 1px var(--silver); }
+  :root[data-theme="noir"] .add .icon, :root[data-theme="noir"] .voice .icon { box-shadow: none; }
+  :root[data-theme="noir"] .stats { border-color: var(--silver); border-radius: 2px; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      --bg: #12151B;
+      --surface: #191D24;
+      --outline: #2E343D;
+      --text: #E7EAF0;
+      --text2: #AFB8C6;
+      --tile: #232830;
+      --muted: #AFB8C6;
+      --chip: #223A5E;
+      --folder: rgba(175,184,198,.16);
+      --accent-text: #8AB4F8;
+      --on-accent: #0B1220;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  /* 폴드를 펴고 접어 화면 높이가 바뀔 때 크롬이 스크롤을 스스로 옮기지 않게 */
+  html { overflow-anchor: none; }
+  body {
+    font-family: -apple-system, "Samsung Sans", "Noto Sans KR", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 1.0.80: 시계·날짜·인사말·가운데 검색창을 없애고 맨 위부터 바로가기.
+     (검색은 위 앱 주소창 하나로 — 홈에서는 미니 알약, 누르면 전체 폭으로 펼쳐짐) */
+
+  /* 바로가기 머리 */
+  .section { display: flex; justify-content: space-between; align-items: center; margin: 14px 22px 10px; }
+  .section h2 { font-size: 13px; margin: 0; color: var(--text2); font-weight: 600; }
+  .section a { font-size: 13px; color: var(--accent-text); text-decoration: none; font-weight: 600; padding: 6px 0 6px 10px; }
+
+  /* 바로가기 칸 — 1.0.82: 어느 화면 폭에서도 6열 고정 (전면 커버·펼친 세로·펼친 가로가 같은 모양)
+     실기기 폭: 전면 커버 약 560px / 펼친 세로 약 830px / 펼친 가로 약 1070px — 모두 6칸
+     좁은 폭에서 6칸이 겹치지 않게 여백·아이콘만 살짝 줄인다 (아래 max-width: 639px) */
+  .grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 4px; padding: 0 14px; }
+  .tile {
+    position: relative; display: flex; flex-direction: column; align-items: center;
+    text-decoration: none; color: var(--text); padding: 0;
+  }
+  .icon {
+    width: 54px; height: 54px; border-radius: 16px; background: var(--tile);
+    display: flex; align-items: center; justify-content: center;
+    position: relative; overflow: hidden; font-size: 19px; font-weight: 600; color: var(--accent-text);
+  }
+  .icon svg.vec { width: 26px; height: 26px; fill: currentColor; }
+  /* 1.0.90: 폴더 타일 = 반투명 둥근 네모 안에 안의 사이트 파비콘 최대 4개(2×2 미니 격자) — 갤럭시·iOS 홈 스타일 */
+  .icon.dir { background: var(--folder); }
+  .icon.dir svg.vec { width: 28px; height: 28px; color: var(--text2); fill: currentColor; }
+  .icon .mini {
+    position: absolute; inset: 6px; display: grid;
+    grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px;
+  }
+  .icon .mini span {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    border-radius: 4px; background: #FFFFFF; overflow: hidden;
+  }
+  .icon .mini span b { font-size: 9px; font-weight: 700; line-height: 1; color: var(--accent-text); }
+  .icon .mini span.e { background: transparent; }
+  .icon .mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* 1.0.93: 타일 그림은 손가락을 받지 않는다 — 꾹 눌러도 이미지가 끌리거나 길게 누르기 메뉴가 끼어들지 않게
+     (홈에서는 웹뷰 메뉴도 막지만, 그림이 이벤트를 직접 받으면 드래그가 끊기므로 여기서도 비켜 준다) */
+  .icon img {
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+    -webkit-user-drag: none; pointer-events: none;
+  }
+  /* 1.0.86: 파비콘을 작게 넣지 않고 둥근 네모를 꽉 채운다 (여백 없이 잘라 맞춤)
+     — 투명하거나 흰 바탕인 파비콘(구글·유튜브·DVDPrime)이 어두운 테마에서 묻히지 않게,
+       파비콘이 뜬 타일 바탕은 삼성 인터넷처럼 늘 흰색으로 둔다 (글자 폴백·점선 타일은 테마 그대로) */
+  .icon.fav { background: #FFFFFF; }
+  .icon > img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; display: block; }
+  .count {
+    position: absolute; right: 5px; bottom: 5px; min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 8px; background: var(--c); color: var(--on-accent); font-size: 10px; font-weight: 700;
+    line-height: 16px; text-align: center;
+  }
+  .name { font-size: 11.5px; margin-top: 6px; max-width: 74px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .del {
+    display: none; position: absolute; top: -4px; right: 6px; width: 20px; height: 20px; border-radius: 50%;
+    background: #E5484D; color: #fff; font-size: 13px; line-height: 20px; text-align: center; font-weight: 700;
+  }
+  body.edit .del { display: block; }
+  /* `+ 추가`·`🎤 말로 추가` — 같은 규격의 점선 타일 (1.0.82) */
+  .add .icon, .voice .icon { background: transparent; border: 1.5px dashed var(--outline); color: var(--muted); font-size: 24px; font-weight: 400; }
+  .voice .icon { color: var(--accent-text); }
+  /* 편집 중에는 `말로 추가` 타일을 감춘다 (지우는 편집과 섞이지 않게) */
+  body.edit .voice { visibility: hidden; }
+  .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 12.5px; padding: 10px 0 4px; }
+
+  /* 광고 차단 한 줄 */
+  .stats {
+    margin: 22px 18px 26px; background: var(--surface); border: 1px solid var(--outline);
+    border-radius: 14px; padding: 13px 16px; display: flex; align-items: center; gap: 10px;
+    box-shadow: var(--shadow);
+  }
+  .stats svg { width: 20px; height: 20px; fill: var(--c); flex: 0 0 auto; }
+  .stats span { font-size: 13px; color: var(--text2); }
+  .stats b { color: var(--accent-text); font-weight: 700; }
+  .stats .arrow { margin-left: auto; width: 18px; height: 18px; fill: var(--muted); flex: 0 0 auto; }
+
+  /* 추가 창 — 1.0.90: 화면 가운데 뜼는 둥근 카드 (폭 화면폭−32px·최대 360px, 모서리 24px, 테두리·그림자).
+     1.0.93: 카드를 더 컴팩트하게 (패딩 14px 16px, 제목·입력창·침·버튼 높이 축소).
+     폴드8 전면 커버에서 키보드가 올라오면 화면 높이가 260px 안팎까지 줄어드는데,
+     그때도 [취소] [추가]가 스크롤 없이 다 보여야 한다 (아래 max-height: 520px 미디어 쿼리) */
+  .modal {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.42); z-index: 9;
+    overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding: 16px;
+  }
+  .modal.show { display: flex; }
+  .sheet {
+    margin: auto; flex: 0 0 auto;
+    background: var(--surface); width: 100%; max-width: 360px;
+    border-radius: 24px; border: 1px solid var(--outline);
+    padding: 14px 16px; box-shadow: 0 18px 44px rgba(16,19,24,.30);
+  }
+  .sheet h3 { margin: 0 0 6px; font-size: 16px; color: var(--text); }
+  .sheet input {
+    width: 100%; border: 1.5px solid var(--outline); border-radius: 12px; padding: 8px 12px;
+    font-size: 16px; margin-bottom: 8px; outline: 0; background: var(--bg); color: var(--text);
+  }
+  .sheet input:focus { border-color: var(--c); }
+  /* 넣을 곳 고르기 — 1.0.90: select 대신 홈·폴더들을 나란한 칩으로 */
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 1px 0 7px; -webkit-overflow-scrolling: touch; }
+  .chips button {
+    flex: 0 0 auto; border: 0; border-radius: 12px; padding: 6px 11px; font-size: 12.5px; font-weight: 600;
+    background: var(--tile); color: var(--text2);
+    max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chips button.on { background: var(--chip); color: var(--accent-text); }
+  .row { display: flex; gap: 8px; margin-top: 0; }
+  .row button { flex: 1 1 0; min-width: 0; border: 0; border-radius: 12px; padding: 11px; font-size: 14px; font-weight: 600; }
+  .ok { background: var(--c); color: var(--on-accent); }
+  .cancel { background: var(--tile); color: var(--text2); }
+  @media (min-width: 640px) {
+    /* 6열은 모든 폭에서 그대로 — 칸만 늘어 여백이 허해지지 않게 내용 폭을 묶고 가운데로 */
+    .grid { gap: 18px 6px; }
+    /* 넓은 화면에서 칸만 늘어나 여백이 휑하지 않게 내용 폭을 묶고 가운데로 */
+    .section, .grid, .stats { max-width: 780px; margin-left: auto; margin-right: auto; }
+    .name { max-width: 92px; }
+  }
+  @media (min-width: 960px) {
+    .grid { gap: 16px 4px; }
+    .section { margin-top: 12px; }
+    .stats { margin-top: 18px; margin-bottom: 20px; }
+    .name { max-width: 100px; }
+  }
+  /* 전면 커버처럼 좁은 폭(약 560px)에서도 6칸이 깔끔하게 — 아이콘은 46px까지만 줄임 */
+  @media (max-width: 639px) {
+    .grid { padding: 0 12px; gap: 14px 5px; }
+    .icon { width: 46px; height: 46px; border-radius: 14px; font-size: 17px; }
+    .icon svg.vec { width: 22px; height: 22px; }
+    .icon.dir svg.vec { width: 24px; height: 24px; }
+    .icon .mini { inset: 5px; gap: 2px; }
+    .add .icon, .voice .icon { font-size: 21px; }
+    .count { right: 3px; bottom: 3px; }
+    .name { font-size: 11px; max-width: 72px; }
+    .section { margin: 14px 16px 10px; }
+    .tile.ins-before::before, .tile.ins-after::after { height: 46px; }
+  }
+
+  /* 1.0.85: 아이콘을 끌어 순서 옮기기 · 다른 아이콘 위에 겹쳐서 폴더 만들기
+     손가락이 닿은 타일은 그대로 두고, 끌리는 모습만 복제(ghost)해 따라다니게 한다 */
+  .tile { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .tile.drag-src { opacity: .3; }
+  .tile.ghost {
+    position: fixed; z-index: 30; margin: 0; pointer-events: none;
+    transform: scale(1.08); filter: drop-shadow(0 8px 14px rgba(16,19,24,.28));
+  }
+  .tile.ghost .del { display: none; }
+  .tile.ghost .icon { box-shadow: 0 0 0 2px var(--c); }
+  /* 끌 자리 (지금 끌고 있는 타일이 빈 자리로 남고, 넣을 곳에 세로 막대를 세운다 — 칸이 밀리지 않게) */
+  .tile.ins-before::before, .tile.ins-after::after {
+    content: ''; position: absolute; top: 0; height: 54px; width: 3px; border-radius: 2px; background: var(--c);
+  }
+  .tile.ins-before::before { left: -3px; }
+  .tile.ins-after::after { right: -3px; }
+  /* 겹쳐 놓을 대상: 링 + 살짝 확대 (사이트 위 = 새 폴더, 폴더 위 = 그 폴더에 넣기) */
+  .tile.drop-group .icon, .tile.drop-into .icon {
+    box-shadow: 0 0 0 3px var(--c); transform: scale(1.12); transition: transform .1s ease;
+  }
+  body.dragging { -webkit-user-select: none; user-select: none; cursor: grabbing; }
+  body.dragging a { cursor: grabbing; }
+
+  /* 아래 한 줄 안내 (폴더로 묶었어요 등) */
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(8px);
+    max-width: 82%; padding: 10px 16px; border-radius: 20px; background: var(--text); color: var(--bg);
+    font-size: 13px; text-align: center; opacity: 0; pointer-events: none; z-index: 40;
+    transition: opacity .18s ease, transform .18s ease;
+  }
+  .toast.show { opacity: .95; transform: translateX(-50%) translateY(0); }
+
+  /* 1.0.93: 키보드가 올라와 화면이 짧아질 때 (폴드8 전면 커버 약 360×260~300)
+     카드를 가운데가 아니라 위에 바짝 붙이고(위 8px), 높이를 화면−16px로 묶는다.
+     컴팩트한 카드는 이 높이에 그대로 들어가므로 스크롤 없이 [취소] [추가]가 다 보인다
+     (넘치는 화면에서만 카드 안에서 스크롤). 미디어 쿼리는 style 맨 뒤에 둔다 */
+  @media (max-height: 520px) {
+    .modal { padding: 16px; padding-top: 8px; }
+    .modal.show { align-items: flex-start; }
+    .sheet {
+      margin: 0 auto;
+      max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
+      overflow-y: auto; overscroll-behavior: contain;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="section">
+    <h2>바로가기</h2>
+    <a href="#" id="editBtn">편집</a>
+  </div>
+  <div class="grid" id="grid"></div>
+
+  <div class="stats" id="statsRow">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+    <span id="statText">지금까지 광고 <b id="blocked">0</b>개를 막았어요</span>
+    <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="sheet">
+      <h3>바로가기 추가</h3>
+      <input id="fName" placeholder="이름 (예: 네이버)">
+      <input id="fUrl" placeholder="주소 (예: naver.com)" inputmode="url">
+      <div class="chips" id="fFolderChips" role="group" aria-label="넣을 곳"></div>
+      <div class="row">
+        <button class="cancel" id="cancelBtn" type="button">취소</button>
+        <button class="ok" id="okBtn" type="button">추가</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  var B = window.MyBrowser;
+  var dials = [];
+  var FOLDER_SVG = '<svg class="vec" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>';
+  var MIC_SVG = '<svg class="vec" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>';
+
+  function refreshTheme() {
+    var c = B ? B.getTheme() : '#1667D9';
+    document.documentElement.style.setProperty('--c', c);
+    // 앱이 고른 테마(화이트·다크·누아르)를 그대로 따름 (브리지가 없으면 휴대폰 설정)
+    var dark = B && B.getDark ? B.getDark()
+      : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    // 2.0.72: 테마 이름표(getUiTheme)가 있으면 그것 — 예전 앱(브리지에 없음)이면 다크/화이트로
+    var key = B && B.getUiTheme ? B.getUiTheme() : '';
+    if (key !== 'light' && key !== 'dark' && key !== 'noir') key = dark ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', key);
+  }
+  window.refreshTheme = refreshTheme;
+
+  function load() {
+    try { dials = JSON.parse(B ? B.getDials() : '[]') || []; } catch (e) { dials = []; }
+    if (!Array.isArray(dials)) dials = [];
+  }
+  function save() { if (B) B.saveDials(JSON.stringify(dials)); }
+
+  function host(u) { try { return new URL(u).hostname; } catch (e) { return ''; } }
+  function folders() {
+    var out = [];
+    dials.forEach(function (d) { if (d.t === 'folder' && d.n && out.indexOf(d.n) < 0) out.push(d.n); });
+    return out;
+  }
+  function countIn(name) {
+    var n = 0;
+    dials.forEach(function (d) { if (d.t !== 'folder' && d.f === name) n++; });
+    return n;
+  }
+
+  function tile(a, cls) {
+    a.className = 'tile' + (cls ? ' ' + cls : '');
+    return a;
+  }
+
+  // 한 칸: 사이트 타일 또는 폴더 타일
+  function renderTile(d, i) {
+    var isDir = d.t === 'folder';
+    var a = tile(document.createElement('a'));
+    a.href = isDir ? '#' : d.u;
+    // 끌어 옮기기·겹쳐 놓기에서 이 타일을 가리키는 키 (자바 ShortcutFolderStore.Pure.sameTile과 같은 규칙)
+    a.dataset.key = isDir ? 'folder:' + d.n : (d.u || '');
+    a.dataset.dir = isDir ? '1' : '';
+    a.draggable = false;
+    a.addEventListener('dragstart', function (e) { e.preventDefault(); });
+
+    var icon = document.createElement('div');
+    icon.className = 'icon' + (isDir ? ' dir' : '');
+    a.appendChild(icon);
+
+    if (isDir) {
+      // 1.0.90: 반투명 둥근 네모 안에 안의 사이트 파비콘 최대 4개 (2×2 미니 격자) — 갤럭시/iOS 홈 스타일
+      var inside = dials.filter(function (x) { return x.t !== 'folder' && x.f === d.n; }).slice(0, 4);
+      if (inside.length) {
+        var mini = document.createElement('div');
+        mini.className = 'mini';
+        for (var k = 0; k < 4; k++) {
+          var cell = document.createElement('span');
+          if (inside[k]) {
+            // 파비콘을 못 받아도 칸이 비지 않게 사이트 첫 글자를 깔아 둔다 (파비콘이 오면 그 위를 덮음)
+            var lab = document.createElement('b');
+            lab.textContent = (inside[k].n || '?').trim().charAt(0).toUpperCase();
+            cell.appendChild(lab);
+            var fav = document.createElement('img');
+            fav.alt = '';
+            fav.onerror = function () { this.remove(); };
+            fav.src = 'https://www.google.com/s2/favicons?sz=64&domain=' + encodeURIComponent(host(inside[k].u));
+            cell.appendChild(fav);
+          } else {
+            cell.className = 'e';
+          }
+          mini.appendChild(cell);
+        }
+        icon.appendChild(mini);
+      } else {
+        icon.innerHTML = FOLDER_SVG;   // 빈 폴더는 폴더 모양
+      }
+      // 안의 개수 배지는 두지 않는다 — 2×2 파비콘이 곧 내용(갤럭시·iOS 홈과 같은 모양)
+    } else {
+      var monogram = document.createElement('span');
+      monogram.textContent = (d.n || '?').trim().charAt(0).toUpperCase();
+      icon.appendChild(monogram);
+      var img = document.createElement('img');
+      img.alt = '';
+      img.onload = function () {
+        if (img.naturalWidth > 16) {
+          icon.classList.add('fav');   // 1.0.86: 파비콘 타일은 흰 바탕 (테마와 상관없이)
+          monogram.style.display = 'none';
+        } else { img.remove(); }
+      };
+      img.onerror = function () { img.remove(); };
+      // 1.0.86: 타일을 꽉 채우게 커진 만큼 큰 원본을 받아 선명하게 (128px)
+      img.src = 'https://www.google.com/s2/favicons?sz=128&domain=' + encodeURIComponent(host(d.u));
+      icon.appendChild(img);
+    }
+
+    var name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = d.n;
+    a.appendChild(name);
+
+    var del = document.createElement('div');
+    del.className = 'del';
+    del.textContent = '−';
+    del.onclick = function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var k = tileKey(d);
+      // 폴더를 지우면 안의 사이트는 홈으로 내려놓는다 (지우지 않음 — ShortcutFolderStore와 같은 규칙)
+      dials = dials.filter(function (x) { return tileKey(x) !== k; }).map(function (x) {
+        return isDir && x.f === d.n ? { n: x.n, u: x.u } : x;
+      });
+      save(); render();
+    };
+    a.appendChild(del);
+
+    a.onclick = function (e) {
+      if (suppressClick) { e.preventDefault(); e.stopPropagation(); return; }   // 방금 끌었으면 누른 것으로 안 침
+      if (document.body.classList.contains('edit')) { e.preventDefault(); return; }
+      if (isDir) {
+        e.preventDefault();
+        if (window.MyBrowser && window.MyBrowser.openShortcutFolder) window.MyBrowser.openShortcutFolder(d.n);
+      }
+      // 사이트는 그대로 그 주소로 이동
+    };
+    // 편집 중에는 바로 끌 수 있고, 평소에는 450ms 꾹 눌러 끌기 시작 (스크롤·탭과 안 겹치게)
+    a.addEventListener('pointerdown', function (e) { startPress(a, e); });
+    a.oncontextmenu = function (e) { e.preventDefault(); };
+    return a;
+  }
+
+  function render() {
+    cancelPress();   // 다시 그리면 누르고 있던 타일은 없어지므로 길게 누르기·끌기 상태도 함께 버린다
+    var g = document.getElementById('grid');
+    g.innerHTML = '';
+    // 홈에는 바깥 타일만 (폴더 안 사이트는 폴더를 열어서 봐야 함 — store의 top()과 같은 규칙)
+    var home = dials.filter(function (d) { return !d.f; });
+    if (home.length === 0) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = '사이트를 열고 주소창의 ☆을 누르면 여기에 담깁니다.';
+      g.appendChild(e);
+    }
+    home.forEach(function (d, i) { g.appendChild(renderTile(d, i)); });
+
+    var add = tile(document.createElement('a'), 'add');
+    add.href = '#';
+    add.innerHTML = '<div class="icon">+</div><div class="name">추가</div>';
+    add.onclick = function (e) { e.preventDefault(); openModal(); };
+    g.appendChild(add);
+
+    // 1.0.82: `+ 추가` 바로 옆 칸 — 창을 거치지 않고 곧바로 🎤 음성 인식
+    var voice = tile(document.createElement('a'), 'add voice');
+    voice.href = '#';
+    voice.setAttribute('aria-label', '🎤 말로 추가');
+    voice.innerHTML = '<div class="icon">' + MIC_SVG + '</div><div class="name">말로 추가</div>';
+    voice.onclick = function (e) {
+      e.preventDefault();
+      if (document.body.classList.contains('edit')) return;
+      if (B && B.voiceShortcut) B.voiceShortcut();
+      else openModal();   // 음성 인식을 못 쓰는 곳이면 직접 입력 창이라도
+    };
+    g.appendChild(voice);
+    fillFolderChips();
+  }
+
+  window.refreshDials = function () { load(); render(); };
+
+  // ---------------------------------------------------------------- 끌어 옮기기 · 겹쳐서 폴더 만들기 (1.0.85)
+  // 홈 화면에서만 돈다. 저장·검증은 앱 쪽(ShortcutFolderStore.Pure)이 하고, 여기는 손가락을 따라가는 화면과
+  // "어디에 놓을지" 표시만 한다. 새 목록(JSON)을 돌려받으면 그것으로 다시 그린다.
+
+  var LONG_PRESS_MS = 450;   // 평소(편집 아님)에는 이만큼 꾹 눌러야 끌기가 시작
+  var MOVE_CANCEL = 8;       // 이보다 더 움직이면 스크롤·탭으로 보고 길게 누르기를 취소
+  var GROUP_RATIO = 0.5;     // 대상 아이콘 중심에서 아이콘 폭의 이 비율 안 = 겹쳐 놓기
+  var drag = null;           // { tile, key, dir, ghost, dx, dy, onto, insertAt }
+  var pending = null;        // { tile, x, y, timer, mode }
+  var suppressClick = false; // 끌고 난 뒤의 click은 무시 (끌었는데 사이트가 열리지 않게)
+
+  function tileKey(d) { return d.t === 'folder' ? 'folder:' + d.n : (d.u || ''); }
+
+  /** 끌기가 시작되면 안 되는 타일 (`+ 추가`·`말로 추가`) */
+  function isAddTile(el) { return el.classList.contains('add') || el.classList.contains('voice'); }
+
+  /** 지금 그리드에 있는 홈 타일 (끌고 있는 타일·추가 타일 제외) */
+  function homeTiles() {
+    return Array.prototype.filter.call(document.querySelectorAll('#grid .tile'), function (t) {
+      return t !== (drag && drag.tile) && !isAddTile(t) && !t.classList.contains('ghost');
+    });
+  }
+
+  function startPress(t, e) {
+    if (drag || pending || isAddTile(t)) return;
+    if (e.target && e.target.closest && e.target.closest('.del')) return;   // `-` 삭제 버튼
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pending = {
+      tile: t, x: e.clientX, y: e.clientY, timer: 0,
+      mode: document.body.classList.contains('edit') ? 'edit' : 'tap'
+    };
+    if (pending.mode === 'tap') {
+      pending.timer = setTimeout(function () {
+        if (!pending) return;
+        var p = pending;
+        pending = null;
+        beginDrag(p.tile, p.x, p.y);
+      }, LONG_PRESS_MS);
+    }
+  }
+
+  function cancelPress() {
+    if (pending) { clearTimeout(pending.timer); pending = null; }
+    if (drag) {
+      // 다시 그릴 때 어차피 새로 만들므로, 상태와 따라다니던 복제만 지운다 (여기서 render를 부르면 서로 부름)
+      var d = drag;
+      drag = null;
+      document.body.classList.remove('dragging');
+      if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+      if (d.onto) d.onto.classList.remove('drop-group', 'drop-into');
+      clearIns();
+    }
+  }
+
+  function beginDrag(t, x, y) {
+    var r = t.getBoundingClientRect();
+    var g = t.cloneNode(true);
+    var oldDel = g.querySelector('.del');
+    if (oldDel) oldDel.remove();
+    g.classList.add('ghost');
+    g.removeAttribute('data-key');
+    g.style.width = r.width + 'px';
+    g.style.height = r.height + 'px';
+    g.style.left = r.left + 'px';
+    g.style.top = r.top + 'px';
+    document.body.appendChild(g);
+    t.classList.add('drag-src');
+    drag = {
+      tile: t, key: t.dataset.key, dir: t.dataset.dir === '1', ghost: g,
+      dx: x - r.left, dy: y - r.top, onto: null, insertAt: -1
+    };
+    document.body.classList.add('dragging');
+    moveGhost(x, y);
+    updateDrop(x, y);
+    try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
+  }
+
+  function moveGhost(x, y) {
+    drag.ghost.style.left = (x - drag.dx) + 'px';
+    drag.ghost.style.top = (y - drag.dy) + 'px';
+  }
+
+  /** 손가락 밑에 "놓을 곳" 표시: 대상 아이콘 위면 링, 아니면 끼워 넣을 자리(세로 막대) */
+  function updateDrop(x, y) {
+    var tiles = homeTiles();
+    var onto = null, best = 1e9;
+    if (!drag.dir) {   // 폴더는 다른 타일 위에 놓아도 순서만 바뀐다 (폴더 안에 폴더 금지)
+      tiles.forEach(function (t) {
+        var ic = t.querySelector('.icon');
+        if (!ic) return;
+        var b = ic.getBoundingClientRect();
+        var d = Math.sqrt(Math.pow(x - (b.left + b.width / 2), 2) + Math.pow(y - (b.top + b.height / 2), 2));
+        if (d < b.width * GROUP_RATIO && d < best) { best = d; onto = t; }
+      });
+    }
+    setOnto(onto);
+    if (onto) return;
+    drag.insertAt = insertIndex(x, y, tiles);
+    showPh(drag.insertAt, tiles);
+  }
+
+  function setOnto(t) {
+    if (drag.onto === t) return;
+    if (drag.onto) drag.onto.classList.remove('drop-group', 'drop-into');
+    drag.onto = t;
+    if (t) {
+      t.classList.add(t.dataset.dir === '1' ? 'drop-into' : 'drop-group');
+      clearIns();
+      drag.insertAt = -1;
+    }
+  }
+
+  /** 끼워 넣을 자리: 가장 가까운 칸의 왼쪽/오른쪽 (0 ~ 남은 타일 수) */
+  function insertIndex(x, y, tiles) {
+    var best = -1, bestD = 1e9;
+    tiles.forEach(function (t, j) {
+      var b = t.getBoundingClientRect();
+      var d = Math.abs(x - (b.left + b.width / 2)) + Math.abs(y - (b.top + b.height / 2));
+      if (d < bestD) { bestD = d; best = j; }
+    });
+    if (best < 0) return 0;
+    var bb = tiles[best].getBoundingClientRect();
+    return x > bb.left + bb.width / 2 ? best + 1 : best;
+  }
+
+  function showPh(at, tiles) {
+    clearIns();
+    if (!tiles.length) return;
+    if (at < tiles.length) tiles[at].classList.add('ins-before');
+    else tiles[tiles.length - 1].classList.add('ins-after');
+  }
+
+  function clearIns() {
+    Array.prototype.forEach.call(document.querySelectorAll('#grid .ins-before, #grid .ins-after'), function (t) {
+      t.classList.remove('ins-before', 'ins-after');
+    });
+  }
+
+  function endDrag(drop) {
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    document.body.classList.remove('dragging');
+    if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+    if (d.tile) d.tile.classList.remove('drag-src');
+    clearIns();
+    if (d.onto) d.onto.classList.remove('drop-group', 'drop-into');
+    if (!drop || !B) { render(); return; }
+
+    if (d.onto) {   // 겹쳐 놓기 → 새 폴더 / 기존 폴더에 넣기 (앱이 저장하고 새 목록을 돌려줌)
+      var ontoKey = d.onto.dataset.key;
+      var json = B.groupDials ? B.groupDials(d.key, ontoKey) : '';
+      if (!json) { render(); return; }
+      var before = folders();
+      try { dials = JSON.parse(json) || dials; } catch (e) { render(); return; }
+      if (ontoKey.indexOf('folder:') === 0) {
+        toast('‘' + ontoKey.slice(7) + '’ 폴더에 넣었어요');
+      } else {
+        var made = folders().filter(function (f) { return before.indexOf(f) < 0; })[0];
+        toast(made ? '‘' + made + '’ 폴더로 묶었어요' : '폴더로 묶었어요');
+      }
+      render();
+      return;
+    }
+
+    if (d.insertAt >= 0 && B.reorderDials) {   // 순서만 바꿈
+      var j = B.reorderDials(d.key, d.insertAt);
+      if (j) { try { dials = JSON.parse(j) || dials; } catch (e) {} }
+    }
+    render();
+  }
+
+  function onDragMove(e) {
+    if (drag) {
+      moveGhost(e.clientX, e.clientY);
+      updateDrop(e.clientX, e.clientY);
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    if (!pending) return;
+    var dx = Math.abs(e.clientX - pending.x), dy = Math.abs(e.clientY - pending.y);
+    if (dx + dy < MOVE_CANCEL) return;
+    if (pending.mode !== 'edit') {   // 평소: 꾹 누르기 전에 움직였으면 스크롤/탭
+      clearTimeout(pending.timer);
+      pending = null;
+      return;
+    }
+    var p = pending;
+    pending = null;
+    beginDrag(p.tile, e.clientX, e.clientY);
+    moveGhost(e.clientX, e.clientY);
+    updateDrop(e.clientX, e.clientY);
+    if (e.cancelable) e.preventDefault();
+  }
+
+  function onDragUp() {
+    if (drag) {
+      endDrag(true);
+      suppressClick = true;
+      setTimeout(function () { suppressClick = false; }, 400);
+      return;
+    }
+    cancelPress();
+  }
+
+  function onDragCancel() {
+    if (!drag && !pending) return;
+    cancelPress();
+    render();
+  }
+
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(function () { t.classList.remove('show'); }, 1900);
+  }
+
+  // 손가락이 어느 타일에서 시작했든 계속 따라가도록 문서 전체에서 받는다
+  document.addEventListener('pointermove', onDragMove, { passive: false });
+  document.addEventListener('pointerup', onDragUp);
+  document.addEventListener('pointercancel', onDragCancel);
+  // 끄는 동안에는 화면이 손가락을 스크롤로 가져가지 않게 (WebView는 touchmove 기본 동작을 막아야 함)
+  document.addEventListener('touchmove', function (e) {
+    if (drag && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('dragstart', function (e) {
+    if (e.target && e.target.closest && e.target.closest('.tile')) e.preventDefault();
+  });
+
+  function setEdit(on) {
+    document.body.classList.toggle('edit', on);
+    document.getElementById('editBtn').textContent = on ? '완료' : '편집';
+  }
+
+  // 1.0.90: 넣을 곳 — 홈·폴더들을 나란한 칩으로 (select 대신). 고른 값은 folderPick
+  var folderPick = '';
+
+  function fillFolderChips() {
+    var box = document.getElementById('fFolderChips');
+    if (!box) return;
+    box.innerHTML = '';
+    var names = [''].concat(folders());
+    if (names.indexOf(folderPick) < 0) folderPick = '';
+    names.forEach(function (f) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = f || '홈';
+      if (f === folderPick) b.className = 'on';
+      b.onclick = function () { folderPick = f; fillFolderChips(); };
+      box.appendChild(b);
+    });
+  }
+
+  function openModal() {
+    document.getElementById('fName').value = '';
+    document.getElementById('fUrl').value = '';
+    folderPick = '';
+    fillFolderChips();
+    document.getElementById('modal').classList.add('show');
+    setTimeout(function () { document.getElementById('fName').focus(); }, 50);
+  }
+  function closeModal() { document.getElementById('modal').classList.remove('show'); }
+
+  document.getElementById('okBtn').onclick = function () {
+    var n = document.getElementById('fName').value.trim();
+    var u = document.getElementById('fUrl').value.trim();
+    if (!u) return;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) u = 'https://' + u;
+    if (!n) n = host(u).replace(/^(www|m)\./, '');
+    var f = folderPick || '';
+    var item = { n: n, u: u };
+    if (f) item.f = f;
+    dials.push(item);
+    save(); render(); closeModal();
+  };
+  document.getElementById('cancelBtn').onclick = closeModal;
+  document.getElementById('modal').onclick = function (e) { if (e.target.id === 'modal') closeModal(); };
+  document.getElementById('editBtn').onclick = function (e) {
+    e.preventDefault(); setEdit(!document.body.classList.contains('edit'));
+  };
+
+  // 광고 차단 줄 → 방패 대화상자
+  document.getElementById('statsRow').onclick = function () {
+    if (B && B.openShield) B.openShield();
+  };
+
+  refreshTheme();
+  if (B) {
+    var bt = B.blockedTotal();
+    if (bt === -1) document.getElementById('statText').textContent = '광고 차단이 켜져 있어요';
+    else if (bt === -2) document.getElementById('statText').textContent = '광고 차단이 꺼져 있어요';
+    else document.getElementById('blocked').textContent = bt.toLocaleString('ko-KR');
+  }
+  load(); render();
+
+  // 홈은 늘 맨 위부터 보이게 (폴드를 펴고 접어 화면 높이가 바뀌어도 이전 스크롤이 남지 않게)
+  try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
+  function topAlign() { try { window.scrollTo(0, 0); } catch (e) {} }
+  window.addEventListener('load', topAlign);
+  window.addEventListener('pageshow', topAlign);
+  window.addEventListener('resize', function () {
+    if ((window.scrollY || 0) <= 200) setTimeout(topAlign, 30);   // 깊게 내려 본 상태는 건드리지 않음
+  });
+  window.addEventListener('orientationchange', function () { setTimeout(topAlign, 30); });
+  topAlign();
+</script>
+</body>
+</html>

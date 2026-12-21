@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 화면 색 (화이트 테마) — 화면 코드는 값을 직접 쓰지 말고 이 이름을 읽을 것. 다크는 values-night/colors.xml -->
+    <color name="surface">#FFFFFF</color>            <!-- 상단·하단 바, 시트 바탕 -->
+    <color name="surface_variant">#F0F2F6</color>    <!-- 주소창 알약, 아이콘 배경 -->
+    <color name="surface_container">#F6F8FB</color>  <!-- 홈 카드, 상태 줄 -->
+    <color name="on_surface">#101318</color>         <!-- 제목·본문 글자 -->
+    <color name="on_surface_variant">#5F6875</color> <!-- 보조 설명·주소·아이콘 (흰 바탕에서 5.5:1) -->
+    <color name="outline">#E3E7ED</color>            <!-- 구분선 1dp -->
+    <color name="error">#E5484D</color>              <!-- 삭제 -->
+    <color name="progress_track">#E8ECF3</color>     <!-- 진행 막대 바탕 (채움은 테마 색) -->
+    <color name="badge">#E53935</color>              <!-- 방패 배지 -->
+
+    <!-- 강조색: 화이트·다크 두 테마의 유일한 포인트 색 (파랑). 켜짐 표시·테두리·→ 동그라미 -->
+    <color name="accent">#1667D9</color>             <!-- 표준 포인트 블루: 흰 바탕 5.3:1 · 옅은 알약 위 4.6:1 -->
+    <color name="on_accent">#FFFFFF</color>          <!-- 강조색을 바탕으로 칠한 곳의 글자·아이콘 -->
+    <color name="accent_soft">#E8F0FE</color>        <!-- 켜짐 칩·알약의 옅은 바탕 -->
+
+    <!-- AI 질문 모드(AiAsk) 표시 색: 번역(파랑)과 한눈에 구분되게 보라 -->
+    <color name="ai_accent">#6A3DE8</color>
+    <color name="ai_on_accent">#FFFFFF</color>
+    <color name="ai_soft">#F1ECFF</color>
+</resources>

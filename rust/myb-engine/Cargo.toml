@@ -1,0 +1,25 @@
+[package]
+name = "mybengine"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "MyBrowser Anti AdBlock 두뇌 — Brave adblock-rust 광고 차단·자막 사전·말 매칭 (순수 Rust)"
+
+[lib]
+name = "mybengine"
+# cdylib = 안드로이드 .so(libmybengine.so), rlib = 호스트 테스트(cargo test)용
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# JNI 껍데기
+jni = "0.21"
+# 광고 차단 — Brave의 adblock-rust (EasyList/List-KR 표준 필터 구문·코스메틱 필터·예외 규칙)
+# single-thread 기본 기능은 RefCell을 써서 여러 JNI 스레드에서 Engine을 안전하게 못 쓴다 →
+# default-features=false 로 빼고, 도메인 해석(embedded-domain-resolver)과 정규식 처리만 켠다.
+adblock = { version = "0.13.10", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

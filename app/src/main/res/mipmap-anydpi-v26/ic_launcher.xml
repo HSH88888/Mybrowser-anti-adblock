@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘 (1.0.121): 세라믹 화이트 바탕 + 블루 글래스 지구본 · 샴페인 링 · 재생 삼각형.
+     두 겹 모두 **벡터 XML**이다 — `drawable/ic_launcher_bg.xml`(타일 조명만 남긴 매트 세라믹 면,
+     세로 그라데이션)과 `drawable/ic_launcher_fg.xml`(지구본·링·삼각형·그림자, `aapt:attr` 인라인
+     그라데이션). 1.0.118~1.0.120의 PNG·WebP 15장은 지웠다(두 장 합쳐 5,604바이트, APK 안에서 압축 3,576바이트).
+     minSdk 26 이라 v26 adaptive icon 하나면 되고, 레거시 `mipmap-*` 아이콘은 두지 않는다.
+     런처가 원·스퀴클로 잘라 쓰므로 그림은 가운데 66dp 안전 영역 안에 들어가고 바깥은 바탕색이다. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_fg" />
+</adaptive-icon>

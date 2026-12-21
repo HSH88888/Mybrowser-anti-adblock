@@ -1,0 +1,101 @@
+plugins {
+    id 'com.android.application'
+}
+
+// MyBrowser Anti AdBlock 1.0.0 — MyBrowser-Anti와 나란히 설치되는 광고 차단 특화판
+// (애플리케이션 id만 다르고 자바 패키지·클래스 이름은 com.hsh.mybrowser 그대로 — JNI 이름 유지)
+def localProps = new java.util.Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+
+android {
+    namespace 'com.hsh.mybrowser'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.hsh.mybrowser.adblock"
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+        // 2.0.79 — 두뇌 엔진(Rust, rust/myb-engine)은 arm64-v8a만 싣는다 (사용자 폰 = 폴드8 = arm64).
+        // 다른 구조(에뮬레이터 등)에서는 .so가 없어 앱이 조용히 자바 코드로 돈다 — 기능은 그대로.
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    signingConfigs {
+        release {
+            // 이 앱 전용 릴리스 키스토어 (git 제외, local.properties 또는 환경변수로 주입)
+            storeFile file(System.getenv("KEYSTORE_PATH")
+                    ?: localProps.getProperty("adblock.keystore")
+                    ?: "mybrowser-adblock-release.keystore")
+            storePassword System.getenv("KEYSTORE_PASSWORD")
+                    ?: localProps.getProperty("adblock.storePassword") ?: ""
+            keyAlias System.getenv("KEY_ALIAS")
+                    ?: localProps.getProperty("adblock.keyAlias") ?: "mybrowser-adblock"
+            keyPassword System.getenv("KEY_PASSWORD")
+                    ?: localProps.getProperty("adblock.keyPassword") ?: ""
+        }
+    }
+
+    buildTypes {
+        release {
+            // Antigravity 최적화: R8 코드·리소스 축소 활성화 (proguard-rules.pro로 Bridge·@JavascriptInterface 보호)
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+    }
+
+    // 빌드 시 assets/js·home.html의 주석·공백만 무손실 제거 (원본 소스 주석은 그대로 보존)
+    sourceSets {
+        release {
+            assets.srcDirs = [file("$buildDir/generated/minifiedAssets")]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('minifyWebAssets') {
+    def srcDir = file('src/main/assets')
+    def outDir = file("$buildDir/generated/minifiedAssets")
+    inputs.dir(srcDir)
+    outputs.dir(outDir)
+    doLast {
+        delete(outDir)
+        srcDir.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+            def rel = srcDir.toPath().relativize(f.toPath()).toString()
+            def dst = new File(outDir, rel)
+            dst.parentFile.mkdirs()
+            if (f.name.endsWith('.js') || f.name.endsWith('.html')) {
+                def text = f.getText('UTF-8')
+                if (f.name.endsWith('.html')) {
+                    text = text.replaceAll(/(?s)<!--.*?-->/, '')
+                }
+                def lines = text.readLines().collect { it.trim() }.findAll { line ->
+                    !line.isEmpty() && !line.startsWith('//')
+                }
+                dst.setText(lines.join('\n') + '\n', 'UTF-8')
+            } else {
+                dst.bytes = f.bytes
+            }
+        }
+    }
+}
+
+afterEvaluate {
+    tasks.matching {
+        it.name == 'mergeReleaseAssets' || it.name.toLowerCase().contains('lintvital')
+    }.configureEach {
+        dependsOn(tasks.named('minifyWebAssets'))
+    }
+}
