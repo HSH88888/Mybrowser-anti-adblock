@@ -219,7 +219,7 @@
 - **⛶ 전체 페이지에서는 `topBar`·`bottomBar`의 보임/숨김을 `FullscreenBar`가 전담한다 (1.0.122).** `VideoControls.enterVideoMode`는 알림(`onVideoUiChanged` → `enter`) 뒤에 두 막대를 다시 `GONE`으로 만들었고, 그 GONE이 남아 **손가락으로 막대를 내려도 화면에 그려지지 않았다**(앱 메뉴가 안 내려오던 제보). 지금은 `if (!fullPage())` 일 때만 GONE — 진짜 전체화면 영상·영상 확대만 여기서 숨긴다.
 
 - **자동 숨김 2초 (1.0.112 — 사용자 제보 · 2.0.26에서 3초 → 2초).** 스크롤로만 내리고 올리던 때는 **스크롤할 수 없는 짧은 페이지**에서
-  아래로 12dp 스크롤할 일이 없어 막대가 영영 나와 있었다. 세환이 "2초로 줄여 달라"고 해 `Pure.AUTO_HIDE_MS = 2000`이 되었다(2.0.26). `FullscreenBar`가 이 타이머를
+  아래로 12dp 스크롤할 일이 없어 막대가 영영 나와 있었다. 사용자가 "2초로 줄여 달라"고 해 `Pure.AUTO_HIDE_MS = 2000`이 되었다(2.0.26). `FullscreenBar`가 이 타이머를
   `a.ui` 하나에 걸어 두고, `applyShown(true)`에서 시작·`applyShown(false)`·`leave()`·`enter()`에서 취소한다.
   타이머가 끝나면 `Pure.autoHideDue(shown, 주소창 포커스, 더보기 열림, AI·번역 창 열림)`(`Pure.holdOpen`이 조작 중 판단)를 보고
   내려도 되면 `applyShown(false)`, **조작 중이면 `Pure.BUSY_POLL_MS`(500ms)마다 다시 본다** — 창이 닫히면 다음 확인에서 바로 내린다
