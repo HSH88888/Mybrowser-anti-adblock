@@ -69,7 +69,8 @@
 | `ReadAloud.java` | 읽어주기 (TTS) |
 | `Translate.java` · `AiAsk.java` | 번역 모드 (文) · AI 질문 모드 (AI 버튼, 같은 아래 창) — 아래 창은 둥근 카드·손잡이 끌어 높이 조절(1.0.108), AI는 붙일 말 + **언어별 표시·색**(`aiLangs`·`aiColors`, 1.0.109) → [translate](features/translate.md) |
 | `IgNext.java` · `IgLayout.java` | 인스타그램 프로필 넘겨보기 (`ig_next.js`) · 폴드에서 화면 모양 고정·배율 되돌리기 (`ig_fit.js`) · 돋보기 1:1 칸 (`ig_explore.js`, 2.0.56) · 영상 전체 보이기 (`ig_full.js`, 2.0.66) → [instagram](features/instagram.md) |
-| `AdBlock.java` | 광고 차단 목록(`assets/adblock.txt`)·막은 개수 · 1.0.2 필터 상태 문구(debugFilterStatus/debugCosmeticStatus) |
+| `AdBlock.java` | 광고 차단 목록(`assets/adblock.txt`)·막은 개수 · 1.0.2 필터 상태 문구(debugFilterStatus/debugCosmeticStatus) · **1.0.3 유튜브 호스트면 `pageScript`에 `Js.YT_AD_SCRUB`(`assets/js/yt_ad_scrub.js`) 추가** |
+| `YtAdBlock.java` | **1.0.3 유튜브 자체 광고 경로·ad.js 스텁** — `||youtube.com/api/stats/ads`·`||youtube.com/ytcs/adview`·`||youtube.com/ytcs/adinteraction`·`||youtube.com/pagead/` 경로 판정(`matchAdPath`)과 `/s/player/.../ad.js` 판정(`isPlayerAdScript`). ad.js 는 하드 실패 대신 `application/javascript` 200 OK 빈 JS(`/* blocked */`, `stubScriptResponse`)로 돌려준다. 광고 차단 켜짐일 때만 `BrowserWebView.shouldInterceptRequest`가 부른다. 순수 판단 `tests/YtAdBlockCheck.java` |
 | `AdDebugLog.java` | 1.0.2 「광고 데이터 추출」용 최근 요청 링 버퍼 300건(IO 스레드 안전)·주소 가림(Pure.cleanUrl)·보고서 글 — 순수 Java (AdDebugCheck) |
 | `AdDebugExport.java` | 1.0.2 「광고 데이터 추출」 버튼 동작 — DOM 스냅샷 evaluateJavascript·클립보드·[파일 저장/공유] 카드 (ShareProvider + ACTION_SEND) |
 | `VideoFx.java` | 영상 화질 개선 → [video-fx](features/video-fx.md) |

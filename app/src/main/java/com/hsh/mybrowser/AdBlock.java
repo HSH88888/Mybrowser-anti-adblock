@@ -102,8 +102,12 @@ final class AdBlock implements Feature {
         debugCosmetic = cosmetic.isEmpty()
                 ? "없음 (이 페이지는 숨길 셀렉터 0개)"
                 : "숨김 셀렉터 " + AdDebugLog.Pure.cosmeticSelectors(cosmetic) + "개 · " + cosmetic.length() + "자";
-        if (!ytVideoPage(url)) return Js.AD_HIDE + cosmetic;
-        return Js.AD_HIDE + cosmetic + Js.YT_AD_RELOAD + "__mybYtAdReload(true);__mybYtAdBg(" + inBg + ");"
+        String base = Js.AD_HIDE + cosmetic;
+        // 1.0.3 — 유튜브 호스트에만 광고 데이터 스크럽 + 즉시 넘기기 스크립트를 넣는다
+        // (광고 차단이 켜져 있을 때만 이 함수가 불리고, 스크립트도 호스트 확인·중복 주입 가드를 둔다)
+        if (YtAdBlock.isYoutubePage(url)) base += Js.YT_AD_SCRUB;
+        if (!ytVideoPage(url)) return base;
+        return base + Js.YT_AD_RELOAD + "__mybYtAdReload(true);__mybYtAdBg(" + inBg + ");"
                 + "__mybYtAdLimit(" + Prefs.ytAdLimit(a.prefs) + ");";
     }
 

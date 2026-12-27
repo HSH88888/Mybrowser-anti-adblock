@@ -1874,8 +1874,245 @@ async def test_ext_yt_lr_240(browser):
     await ctx.close()
 
 
+# ------------------------------------------------------------------ 유튜브 광고 스크럽 + 즉시 넘기기 (yt_ad_scrub.js, 1.0.3)
+
+# 유튜브 흉내: 가짜 video(duration·currentTime 제어) + 광고 클래스/덮개/건너뛰기·닫기 단추.
+# 앱처럼 유튜브 페이지에 yt_ad_scrub.js 를 넣는다.
+YT_SCRUB_HEAD = """<!doctype html><html><head><meta name=viewport content="width=device-width"><style>
+body{margin:0}#movie_player{position:relative;width:360px;height:200px;background:#000}
+#movie_player video{width:360px;height:200px}
+#movie_player button{position:absolute;left:8px;bottom:8px;width:120px;height:32px}
+</style></head><body><div id="movie_player" class="html5-video-player">
+<video id="vid" style="width:360px;height:200px"></video>
+<button id="skip" class="ytp-ad-skip-button" style="display:none">건너뛰기</button>
+<button id="modern" class="ytp-ad-skip-button-modern" style="display:none">건너뛰기</button>
+<button id="flag" class="ytp-skip-ad-button" style="display:none">건너뛰기</button>
+<button id="close" class="ytp-ad-overlay-close-button" style="display:none">닫기</button>
+</div><script>
+var Q = new URLSearchParams(location.search);
+var V = document.getElementById('vid');
+window.__clicks = [];
+['skip','modern','flag','close'].forEach(function (id) {
+  document.getElementById(id).addEventListener('click', function () { window.__clicks.push(id); });
+});
+var st = window.__st = { t: 0, d: 10 };
+V.muted = Q.get('muted') === '1';
+Object.defineProperty(V, 'duration', { get: function () { return st.d; } });
+Object.defineProperty(V, 'currentTime', { get: function () { return st.t; },
+  set: function (x) { st.t = x; } });
+window.__startAd = function (mode) {
+  var p = document.getElementById('movie_player');
+  p.classList.add(mode === 'interrupting' ? 'ad-interrupting' : 'ad-showing');
+  var d = document.createElement('div'); d.id = 'ov'; d.className = 'ytp-ad-player-overlay';
+  d.style.cssText = 'position:absolute;left:0;top:0;width:300px;height:40px'; p.appendChild(d);
+};
+window.__startOverlay = function (hidden) {
+  var p = document.getElementById('movie_player');
+  var d = document.createElement('div'); d.id = 'ov'; d.className = 'ytp-ad-player-overlay';
+  d.style.cssText = 'position:absolute;left:0;top:0;width:300px;height:40px' + (hidden ? ';display:none' : '');
+  p.appendChild(d);
+};
+window.__stopAd = function () {
+  var p = document.getElementById('movie_player');
+  p.classList.remove('ad-showing'); p.classList.remove('ad-interrupting');
+  var o = document.getElementById('ov'); if (o) o.parentNode.removeChild(o);
+  ['skip','modern','flag','close'].forEach(function (id) { document.getElementById(id).style.display = 'none'; });
+};
+window.__show = function (id) { document.getElementById(id).style.display = 'inline-block'; };
+window.__state = function () { return { muted: V.muted, t: st.t, d: st.d, clicks: window.__clicks.slice() }; };
+</script>"""
+YT_SCRUB_PAGE = YT_SCRUB_HEAD + "<script>" + js("yt_ad_scrub.js") + "</script></body></html>"
+
+SCRUB_PLAYER_JSON = json.dumps({
+    "playabilityStatus": {"status": "OK"},
+    "videoDetails": {"videoId": "TESTVID1234", "title": "테스트 영상"},
+    "streamingData": {"formats": [{"itag": 18}]},
+    "adPlacements": [{"adPlacementRenderer": {}}],
+    "playerAds": [{"playerLegacyDesktopWatchAdsRenderer": {}}],
+    "adSlots": [{"adSlotRenderer": {}}],
+    "adBreakHeartbeatParams": "SECRET",
+    "adBreakParams": {"x": 1},
+}, ensure_ascii=False)
+SCRUB_WATCH_JSON = json.dumps({
+    "responseContext": {"ok": 1},
+    "playerResponse": {
+        "videoDetails": {"videoId": "NEXTVID1234", "title": "다음 영상"},
+        "adPlacements": [{"a": 1}], "playerAds": [{"b": 2}], "adBreakParams": {"x": 1},
+    },
+    "watchNextResponse": {"contents": {"x": 1}, "adSlots": [{"c": 3}]},
+}, ensure_ascii=False)
+SCRUB_NEXT_JSON = json.dumps({"contents": {"x": 1}, "adSlots": [{"keep": 1}]}, ensure_ascii=False)
+
+
+async def test_yt_ad_scrub_data(browser):
+    log("유튜브 광고 데이터 스크럽 — fetch·XMLHttpRequest (yt_ad_scrub.js · 1.0.3)")
+    pages = {"/youtubei/v1/player": SCRUB_PLAYER_JSON, "/youtubei/v1/get_watch": SCRUB_WATCH_JSON,
+             "/youtubei/v1/next": SCRUB_NEXT_JSON, "youtube.com": YT_SCRUB_PAGE}
+    ctx, page = await new_page(browser, pages)
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    await page.goto("https://m.youtube.com/watch?v=TESTVID1234")
+    info0 = await page.evaluate("__mybYtAdScrubInfo()")
+    check("스크립트가 유튜브에서 활성 (active·host)", info0["active"] and info0["host"] == "m.youtube.com", info0)
+
+    r = await page.evaluate("""async () => {
+      const res = await fetch('/youtubei/v1/player?prettyPrint=false', {method: 'POST', body: '{}'});
+      const j = await res.json();
+      return { status: res.status, ok: res.ok, type: res.headers.get('content-type'),
+        cl: res.headers.get('content-length'), url: res.url,
+        title: j.videoDetails && j.videoDetails.title, hasStreaming: !!j.streamingData,
+        hasAd: ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'].filter(k => k in j) };
+    }""")
+    check("fetch /youtubei/v1/player: 5개 광고 칸 제거 · 정상 메타 유지 · 200 OK",
+          r["status"] == 200 and r["ok"] and r["hasAd"] == [] and r["title"] == "테스트 영상" and r["hasStreaming"], r)
+    check("fetch 새 응답: content-length 지움 · url 유지",
+          r["cl"] is None and r["url"] == "https://m.youtube.com/youtubei/v1/player?prettyPrint=false", r)
+
+    g = await page.evaluate("""async () => {
+      const res = await fetch('https://m.youtube.com/youtubei/v1/get_watch?prettyPrint=false');
+      const j = await res.json(); const pr = j.playerResponse || {}; const wn = j.watchNextResponse || {};
+      return { prAd: ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'].filter(k => k in pr),
+        wnAd: ['adSlots','adPlacements'].filter(k => k in wn), title: pr.videoDetails && pr.videoDetails.title,
+        id: pr.videoDetails && pr.videoDetails.videoId, nextOk: wn.contents && wn.contents.x };
+    }""")
+    check("fetch /get_watch: 중첩 playerResponse 안쪽 광고 칸까지 제거 · 정상 메타 유지",
+          g["prAd"] == [] and g["wnAd"] == [] and g["title"] == "다음 영상" and g["id"] == "NEXTVID1234" and g["nextOk"] == 1, g)
+
+    n = await page.evaluate("""async () => {
+      const res = await fetch('/youtubei/v1/next?prettyPrint=false'); const j = await res.json();
+      return Array.isArray(j.adSlots);
+    }""")
+    check("fetch /youtubei/v1/next (대상 아님): 광고 칸을 건드리지 않고 그대로", n is True, n)
+
+    x = await page.evaluate("""() => new Promise(resolve => {
+      const x = new XMLHttpRequest();
+      x.open('GET', '/youtubei/v1/player?xhr=1');
+      x.onload = () => {
+        let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+        resolve({ status: x.status, textHas: ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams']
+          .filter(k => x.responseText.indexOf('"' + k + '"') >= 0), title: j.videoDetails && j.videoDetails.title, len: x.responseText.length });
+      };
+      x.onerror = () => resolve({ err: 'xhr error' });
+      x.send();
+    })""")
+    check("XHR responseText: 광고 칸 제거 · 정상 메타 유지",
+          x.get("textHas") == [] and x.get("title") == "테스트 영상" and x.get("status") == 200, x)
+
+    xj = await page.evaluate("""() => new Promise(resolve => {
+      const x = new XMLHttpRequest(); x.open('GET', '/youtubei/v1/get_watch?xhr=json'); x.responseType = 'json';
+      x.onload = () => {
+        const r = x.response || {}; const pr = r.playerResponse || {};
+        resolve({ prAd: Object.keys(pr).filter(k => ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'].indexOf(k) >= 0),
+          title: pr.videoDetails && pr.videoDetails.title, wn: r.watchNextResponse && r.watchNextResponse.adSlots });
+      };
+      x.onerror = () => resolve({ err: 'xhr error' }); x.send();
+    })""")
+    check("XHR responseType=json: 중첩 playerResponse 광고 칸 제거",
+          xj.get("prAd") == [] and xj.get("title") == "다음 영상" and xj.get("wn") is None, xj)
+
+    xn = await page.evaluate("""() => new Promise(resolve => {
+      const x = new XMLHttpRequest(); x.open('GET', '/youtubei/v1/next?xhr=1');
+      x.onload = () => { let ok = false; try { ok = Array.isArray(JSON.parse(x.responseText).adSlots); } catch (e) {} resolve(ok); };
+      x.send();
+    })""")
+    check("XHR 대상 아님: 광고 칸 그대로 통과", xn is True, xn)
+
+    before = await page.evaluate("__mybYtAdScrubInfo()")
+    await page.evaluate(js("yt_ad_scrub.js"))
+    dbl = await page.evaluate("""async () => {
+      const b = __mybYtAdScrubInfo().fetch; await fetch('/youtubei/v1/player?again=1');
+      return __mybYtAdScrubInfo().fetch - b;
+    }""")
+    after = await page.evaluate("__mybYtAdScrubInfo()")
+    check("두 번 넣어도 한 번만 돎 (가드 __mybYtAdScrub · fetch 한 번만 셈)",
+          after["fetch"] - before["fetch"] == 1 and dbl == 1 and after["scrubbed"] - before["scrubbed"] == 1,
+          (before, after, dbl))
+    check("스크럽 횟수·칸 수 기록 (다음 광고 데이터 추출 로그용)",
+          after["scrubbed"] >= 5 and after["fields"] >= 15, after)
+    check("스크립트 오류 0건", not errs, errs)
+    await ctx.close()
+
+    # 다른 사이트에서는 아예 돌지 않는다 (호스트 확인)
+    ctx2, page2 = await new_page(browser, {"example.com": YT_SCRUB_PAGE})
+    await page2.goto("https://example.com/watch?v=X")
+    t = await page2.evaluate("typeof window.__mybYtAdScrubInfo")
+    check("다른 사이트(example.com)에서는 활성화되지 않음", t == "undefined", t)
+    await ctx2.close()
+
+
+async def test_yt_ad_scrub_dom(browser):
+    log("유튜브 광고 순간 즉시 넘기기 — 음소거·끝으로·건너뛰기 (yt_ad_scrub.js · 1.0.3)")
+    ctx, page = await new_page(browser, {"youtube.com": YT_SCRUB_PAGE})
+    await page.goto("https://m.youtube.com/watch?v=DOMVID12345")
+    await page.wait_for_timeout(300)
+    s = await page.evaluate("__state()")
+    i = await page.evaluate("__mybYtAdScrubInfo()")
+    check("광고가 없으면 음소거·이동·클릭 없음 · 200ms 간격도 안 돎",
+          s["muted"] is False and s["t"] == 0 and s["clicks"] == [] and i["timer"] is False and i["adNow"] is False, (s, i))
+
+    await page.evaluate("__startAd('showing'); __show('skip');")
+    await page.wait_for_timeout(350)
+    s = await page.evaluate("__state()")
+    i = await page.evaluate("__mybYtAdScrubInfo()")
+    check("광고(.ad-showing): 음소거 + duration 으로 이동 + 건너뛰기 클릭 + 광고 중에만 간격",
+          s["muted"] is True and s["t"] == 10 and "skip" in s["clicks"] and i["timer"] is True and i["adNow"] is True,
+          (s, i))
+    await page.evaluate("__stopAd()")
+    await page.wait_for_timeout(400)
+    s = await page.evaluate("__state()")
+    i = await page.evaluate("__mybYtAdScrubInfo()")
+    check("광고가 끝나면 원래 muted(false)로 되돌림 · 간격 멈춤",
+          s["muted"] is False and i["timer"] is False and i["adNow"] is False, (s, i))
+    await ctx.close()
+
+    # .ad-interrupting + 원래 음소거였던 경우 — 광고 끝나도 음소거 유지
+    ctx2, page2 = await new_page(browser, {"youtube.com": YT_SCRUB_PAGE})
+    await page2.goto("https://m.youtube.com/watch?v=DOMVID22222&muted=1")
+    await page2.wait_for_timeout(200)
+    await page2.evaluate("__startAd('interrupting'); __show('close');")
+    await page2.wait_for_timeout(350)
+    s2 = await page2.evaluate("__state()")
+    check(".ad-interrupting + 원래 음소거: 음소거 유지 + 닫기 단추 클릭 + 이동",
+          s2["muted"] is True and "close" in s2["clicks"] and s2["t"] == 10, s2)
+    await page2.evaluate("__stopAd()")
+    await page2.wait_for_timeout(400)
+    m2 = await page2.evaluate("document.getElementById('vid').muted")
+    check("원래 음소거였으면 광고 뒤에도 음소거 유지", m2 is True, m2)
+    await ctx2.close()
+
+    # 보이는 .ytp-ad-player-overlay 만 있어도 광고 · display:none 덮개는 아님
+    ctx3, page3 = await new_page(browser, {"youtube.com": YT_SCRUB_PAGE})
+    await page3.goto("https://m.youtube.com/watch?v=DOMVID33333")
+    await page3.wait_for_timeout(200)
+    await page3.evaluate("__startOverlay(false)")
+    await page3.wait_for_timeout(350)
+    s3 = await page3.evaluate("__state()")
+    check("보이는 .ytp-ad-player-overlay 만 있어도 광고로 봄 (음소거·이동)",
+          s3["muted"] is True and s3["t"] == 10, s3)
+    await page3.evaluate("__stopAd()")
+    await page3.wait_for_timeout(400)
+    await page3.evaluate("window.__st.t = 0; __startOverlay(true)")
+    await page3.wait_for_timeout(300)
+    s3b = await page3.evaluate("__state()")
+    check("보이지 않는(display:none) 덮개는 광고 아님",
+          s3b["muted"] is False and s3b["t"] == 0, s3b)
+    await ctx3.close()
+
+    # duration 이 무한대(라이브 등)면 currentTime 은 건드리지 않는다
+    ctx4, page4 = await new_page(browser, {"youtube.com": YT_SCRUB_PAGE})
+    await page4.goto("https://m.youtube.com/watch?v=DOMVID44444")
+    await page4.wait_for_timeout(200)
+    await page4.evaluate("window.__st.d = Infinity; __startAd('showing');")
+    await page4.wait_for_timeout(350)
+    s4 = await page4.evaluate("__state()")
+    check("duration 이 유한하지 않으면 이동하지 않음 (음소거는 함)",
+          s4["muted"] is True and s4["t"] == 0, s4)
+    await ctx4.close()
+
+
 # 이 묶음의 테스트 (원래 순서)
 TESTS = [test_yt_ad_reload_no_fx, test_yt_ad_reload_detect,
+         test_yt_ad_scrub_data, test_yt_ad_scrub_dom,
          test_shorts, test_quality, test_video_speed, test_video_speed_idle, test_yt_resume,
          test_yt_ad_reload, test_yt_ad_notice, test_yt_ad_fullscreen_skip, test_yt_ad_skip_panel_and_bg, test_yt_ad_reload_per_video, test_yt_ad_reload_shorts,
          test_yt_ad_reload_guard, test_yt_unmute, test_yt_unmute_volume0, test_yt_unmute_shorts,

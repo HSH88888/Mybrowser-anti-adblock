@@ -45,6 +45,7 @@ JAVA_GROUPS = {
 # 웹 테스트와 상관없는 파일 (정적 검사만): 자바 쪽 기능·문서·도구 등. 여기 없고 표에도 없는 파일은 '전부'
 STATIC_ONLY_JAVA = {"AdBlock.java", "BrowserMenu.java", "MenuDialogs.java", "SearchUrls.java",   # 1.0.97 메뉴 창 분리·검색 주소 한 곳 (페이지 스크립트 없음)
                     "AdDebugLog.java", "AdDebugExport.java",   # 1.0.2 광고 데이터 추출 (페이지 스크립트 없음 — AdDebugCheck가 확인)
+                    "YtAdBlock.java",   # 1.0.3 유튜브 자체 광고 경로·ad.js 스텁 판단 (YtAdBlockCheck가 확인)
                     "MenuLayout.java",   # 1.0.101 더보기 카드 자리·높이 (순수 계산, MenuLayoutCheck가 확인)
                     "Feature.java", "GeoPermission.java", "ImageSearch.java",
                     "EdgeSwipe.java", "FullscreenBar.java",   # 1.0.96 터치·툴바 (페이지 스크립트 없음 — 정적 검사만)

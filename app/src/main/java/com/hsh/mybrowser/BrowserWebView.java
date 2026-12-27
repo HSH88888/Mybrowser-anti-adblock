@@ -230,9 +230,23 @@ final class BrowserWebView {
             if (page == null || page.isEmpty()) page = a.currentUrl;
             String type = AdBlock.Pure.requestType(headers, url);
             boolean blocked = false;
+            boolean ytStub = false;
             String reason = "통과";
             if (a.adblockOn) {
-                if (a.adblock.shouldBlock(url, page, type, host)) {
+                // 1.0.3 — 유튜브 자체 광고 경로·플레이어 ad.js (광고 차단이 켜져 있을 때만)
+                int ytKind = YtAdBlock.kind(url);
+                if (ytKind == YtAdBlock.KIND_AD_SCRIPT) {
+                    blocked = true;
+                    ytStub = true;   // 하드 실패 대신 200 OK 빈 JS — 플레이어가 로드를 기다리다 깨지지 않게
+                    reason = YtAdBlock.REASON_AD_SCRIPT;
+                    a.adblock.blockedOnPage.incrementAndGet();
+                    a.adblock.blockedTotal.incrementAndGet();
+                } else if (ytKind == YtAdBlock.KIND_AD_PATH) {
+                    blocked = true;
+                    reason = YtAdBlock.REASON_AD_PATH + " · " + YtAdBlock.matchAdPath(url);
+                    a.adblock.blockedOnPage.incrementAndGet();
+                    a.adblock.blockedTotal.incrementAndGet();
+                } else if (a.adblock.shouldBlock(url, page, type, host)) {
                     blocked = true;
                     reason = "규칙 일치";
                     a.adblock.blockedOnPage.incrementAndGet();
@@ -244,6 +258,8 @@ final class BrowserWebView {
             // 1.0.2 — 「광고 데이터 추출」용 최근 요청 기록 (IO 스레드 — WebView 메서드 없이 값만 넘긴다)
             AdDebugLog.record(blocked, type, url, host, page, reason);
             if (blocked) {
+                // 1.0.3 — ad.js 는 빈 JS(200 OK)로 대체, 나머지는 기존처럼 빈 text/plain
+                if (ytStub) return YtAdBlock.stubScriptResponse();
                 return new WebResourceResponse("text/plain", "utf-8",
                         new ByteArrayInputStream(new byte[0]));
             }

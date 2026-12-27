@@ -49,6 +49,8 @@ final class AdDebugExport {
      * · iframe 최대 30개 + 의심 요소와 합쳐 최대 80개.
      * · 광고 패턴: ad·ads·advert·banner·sponsor·popup·floating·coupang·kakao·adsbygoogle·taboola·outbrain·mgid·
      *   criteo·doubleclick·googlesyndication·dfp·nam·adfit·adpopcorn (짧은 말은 낱말이 정확히 같을 때만).
+     * · 1.0.3 — 유튜브 스크럽 스크립트(yt_ad_scrub.js)가 있으면 out.ytAd 에 스크럽 횟수·지금 광고 여부
+     *   (window.__mybYtAdScrubInfo)를 적는다 — 다음 로그에서 무엇이 남았는지 가린다.
      */
     static final String SNAPSHOT_JS =
             "(function(){try{"
@@ -108,6 +110,7 @@ final class AdDebugExport {
             + "var st=document.getElementById('myb-adblock-css');"
             + "if(st){var css=st.textContent||'';var head=css.split('{')[0];"
             + "out.cosmetic={found:true,length:css.length,selectors:head?head.split(',').length:0};}"
+            + "try{if(typeof window.__mybYtAdScrubInfo==='function'){out.ytAd=window.__mybYtAdScrubInfo();}}catch(e){}"
             + "return JSON.stringify(out,null,1);"
             + "}catch(err){return JSON.stringify({error:String(err)});}})()";
 

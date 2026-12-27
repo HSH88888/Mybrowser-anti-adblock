@@ -19,8 +19,11 @@ def check_yt_ad_reload():
     ad = (jd / "AdBlock.java").read_text(encoding="utf-8")
     body = method_body(ad, "pageScript") or ""
     check("광고 차단이 꺼져 있으면 아무것도 안 넣음", 'if (!a.adblockOn) return "";' in body, body[:150])
-    check("유튜브 영상 페이지에만 넣음 (다른 사이트에는 광고 자리 숨기기만 + 엔진 코스메틱 보강)",
-          "if (!ytVideoPage(url)) return Js.AD_HIDE + cosmetic;" in body and "Js.YT_AD_RELOAD" in body)
+    # 1.0.3: 유튜브 호스트에는 yt_ad_scrub.js 를 먼저 붙이고(base), 자동 새로고침(yt_ad_reload)은
+    #       영상 페이지(/watch?v=·/shorts/)에만 그대로 붙인다 — 다른 사이트에는 광고 자리 숨기기만
+    check("유튜브 영상 페이지에만 자동 새로고침을 넣음 (다른 사이트에는 광고 자리 숨기기만 + 엔진 코스메틱 보강)",
+          "String base = Js.AD_HIDE + cosmetic;" in body and "if (!ytVideoPage(url)) return base;" in body
+          and "Js.YT_AD_RELOAD" in body)
     check("넣을 때 __mybYtAdReload(true)로 켬", "__mybYtAdReload(true)" in body)
     prefs = (jd / "Prefs.java").read_text(encoding="utf-8")
     check("2.0.80 — 횟수 제한 설정은 기본 꺼짐 + 페이지·지금 탭에 바로 알림",

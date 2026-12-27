@@ -16,7 +16,7 @@ final class Js {
             NAVER_AI_TAB, PAGE_TEXT, SELECTION, VIDEO_ZOOM, FORCE_ZOOM,
             TRANSLATE, MEDIA_CONTROL, AUTO_SCROLL, HAS_VIDEO, AUDIO_HUB, AV_SYNC, SOUND_FX, IG_FIT, IG_EXPLORE, IG_FULL, IG_NEXT, VIDEO_FX, VIDEO_FILTER,
             VIDEO_SPEED, VIDEO_SEEK, VIDEO_QUALITY, YT_RESUME, YT_AD_RELOAD, YT_UNMUTE, VOICE_FILL, WEB_DARK,
-            EXT_YT_LR, TAP_HIGHLIGHT;
+            EXT_YT_LR, TAP_HIGHLIGHT, YT_AD_SCRUB;
 
     private Js() {
     }
@@ -57,6 +57,7 @@ final class Js {
         WEB_DARK = read(c, "web_dark.js");
         EXT_YT_LR = read(c, "ext_yt_lr.js");
         TAP_HIGHLIGHT = read(c, "tap_highlight.js");
+        YT_AD_SCRUB = read(c, "yt_ad_scrub.js");   // 1.0.3 유튜브 광고 데이터 스크럽 + 즉시 넘기기
     }
 
     private static String read(Context c, String name) {
