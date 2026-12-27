@@ -1,36 +1,43 @@
-// 유튜브 광고 즉시 넘기기 전용 (1.0.8 · 2안) — AdBlock.java가 유튜브 페이지에만 넣는다.
+// 유튜브 무광고(광고 0개 배정) 요청·응답 스크럽 + 즉시 넘기기 안전망 (1.0.9) — AdBlock.java가 유튜브 페이지에만 넣는다.
 // - 광고 차단이 켜져 있을 때 유튜브 페이지(youtube.com·m.youtube.com 등)에만 앱이 넣는다.
 //   이 파일도 호스트를 다시 확인하고, 두 번 넣어도 한 번만 돈다(window.__mybYtAdScrub).
-// - 1.0.8 (2안) — get_watch · player 응답을 건드리지 않는다. 1.0.3~1.0.7은 fetch/XHR 응답 본문에서
-//   광고 칸(adPlacements·playerAds·adSlots·adBreak*)을 지우거나 빈 배열 []로 바꿨는데,
-//   1.0.7 실기기 로그에서도 video:loadstart → video:loadedmetadata 16.1초 멈춤이 그대로 재현됐고
-//   광고 차단을 끄면 0초에 바로 재생됐다. 이제 원본 응답을 손대지 않고 그대로 통과시킨다
-//   (scrubMode: "skip-only" · scrubbed: 0 · fields: 0).
-// - ① window.fetch 는 /youtubei/v1/player · /get_watch 요청이면 응답이 온 시간(netMs)만 재고
-//   원래 fetch 의 promise 와 응답을 그대로 돌려준다. 본문을 읽지 않는다(res.clone().text() 없음 · 새 Response 없음).
-// - ② XMLHttpRequest 는 responseText·response 를 바꾸지 않고 요청 수만 센다.
-// - ③ window.ytInitialPlayerResponse 도 건드리지 않는다.
-// - ④ 플레이어에 .ad-showing · .ad-interrupting 또는 보이는 .ytp-ad-player-overlay 가 있으면
-//   video 를 잠깐 음소거(끝나면 원래 muted 복원)하고, duration 이 유한하고 0보다 크면
-//   currentTime = Math.max(0, duration - 0.1) 로 끝 직전까지 넘기며, playbackRate 를 잠깐 올렸다가
-//   끝나면 원래 값으로 되돌리고, 보이는 건너뛰기·닫기 단추를 발견 즉시 누른다.
-// - 광고 시작은 가벼운 MutationObserver 로 보고, 광고가 떠 있는 동안에만 100ms 간격으로 다시 본다.
-//   0~100ms 안에 반응하도록 100ms 안쪽으로 한 번씩만 본다.
-// - 광고가 끝나면(!adNow) 간격을 멈추고 원래 muted·playbackRate 를 되돌리며 observer 만 남긴다.
-//   이동 직전에 광고 상태(.ad-showing 등)를 다시 확인해 본 영상을 건너뛰지 않는다.
-// - 광고 데이터 추출(AdDebugExport)이 이 파일의 상태를 읽을 수 있게 window.__mybYtAdScrubInfo 를 둔다.
+// - 1.0.9 — 브레이브·애드가드식 근본 무광고: 광고를 "지워서" 재생하지 않는 대신, 서버가 처음부터 광고를 배정하지 않게 한다.
+//   ① 요청(Request) 레벨 — /youtubei/v1/player · /get_watch 로 나가는 요청 본문(JSON 글·Uint8Array·ArrayBuffer·
+//      new Request·XHR.send, gzip 요청은 TextEncoder.prototype.encode 훅)을 검사해 "contentPlaybackContext" 가 있는
+//      일반 영상 요청(쇼츠/Shorts 제외)이면 params = "eAFgAQ" 를 최상위(body.params) · body.playerRequest.params(get_watch) ·
+//      각 playbackContext 쪽에 건다(기존 필드는 유지). context.client.configInfo.appInstallData 가 있으면 지운다.
+//      contentPlaybackContext.lactMilliseconds 같은 사용자 활동 시간 필드는 절대 건드리지 않는다.
+//      바꾼 요청 수는 reqPatched, 실패는 reqErrors 에 센다 — 실패하면 원본 본문을 그대로 보낸다(fail-safe).
+//   ② 응답(Response) 레벨 — /youtubei/v1/player · /get_watch 응답 JSON 글에서 광고 목록 키 "이름만" 바꾼다
+//      (uBO trusted-replace-fetch-response 방식 · JSON.parse/재직렬화 없음):
+//        "adPlacements": → "no_ads": · "adSlots": → "no_ads_slots": · "playerAds": → "no_ads_player":
+//      adBreakHeartbeatParams · adBreakParams 는 그대로 보존한다. fetch 새 Response 는 content-length·
+//      content-encoding·transfer-encoding 헤더를 지우고, 에러가 나면 원본 응답을 그대로 돌려준다.
+//      XHR 은 responseText·response(responseType=json 포함) 게터로 같은 치환을 한다.
+//   ③ ytInitialPlayerResponse — 페이지 첫 로드 때 이미 있던 객체와, Object.defineProperty setter 로 뒤에 들어오는
+//      객체에서 adPlacements · playerAds · adSlots 를 undefined 로 정리한다(uBO set 스크립트릿과 같은 효과).
+//      정리한 칸 수는 initialPruned 에 센다.
+//   ④ 스킵은 최후 안전망 — 1.0.8 의 .ad-showing · .ad-interrupting · 보이는 .ytp-ad-player-overlay 감지 →
+//      임시 음소거(끝나면 원래 muted 복원) · currentTime = Math.max(0, duration - 0.1) · 임시 16배속(끝나면 원래 값 복원) ·
+//      보이는 건너뛰기·닫기 단추 클릭(같은 단추만 400ms 잠금) · 광고 중에만 100ms 폴링은 그대로 둔다.
+//      광고가 0개 배정되면 발동하지 않는다.
 // - 1.0.6 지연 계측 — fetch 한 건마다 { kind, at, wall, netMs, textMs, scrubMs, bytes, fields } 를
-//   최근 20건 링 버퍼(timings)에 남긴다. 1.0.8부터 본문을 읽지 않으므로 textMs·scrubMs 는 -1,
-//   bytes·fields 는 0 이다. ② <video> 수명주기(loadstart·loadedmetadata·canplay·playing·waiting·stalled·emptied)는
-//   document 캡처 패시브 리스너로 듣고 { kind, at, rs, ns, ct, dur, paused, muted } 를 최근 25건(videoEvents)에 남긴다.
+//   최근 20건 링 버퍼(timings)에 남긴다(1.0.9부터 본문을 다시 읽어 키 이름을 바꾸므로 textMs·scrubMs·bytes·fields 를 잰다).
+//   ② <video> 수명주기(loadstart·loadedmetadata·canplay·playing·waiting·stalled·emptied)는 document 캡처 패시브
+//      리스너로 듣고 { kind, at, rs, ns, ct, dur, paused, muted } 를 최근 25건(videoEvents)에 남긴다.
+// - 광고 데이터 추출(AdDebugExport)이 이 파일의 상태를 읽을 수 있게 window.__mybYtAdScrubInfo 를 둔다
+//   (scrubMode: "proactive-request+no_ads" · reqPatched · reqErrors · scrubbed · fields · initialPruned · adSkipCount · adNow · timings · videoEvents).
 (function () {
   if (window.__mybYtAdScrub) return;
   window.__mybYtAdScrub = 1;
   if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;
 
-  var SCRUB_MODE = 'skip-only';
+  var SCRUB_MODE = 'proactive-request+no_ads';
+  var ADS_PARAMS = 'eAFgAQ';
   var TARGET_RE = /\/youtubei\/v1\/(?:player|get_watch)(?:[/?#]|$)/;
-  var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, skips: 0, seeks: 0, mutes: 0 };
+  var AD_KEYS = ['adPlacements', 'playerAds', 'adSlots'];
+  var OBJ_RENAME = [['adPlacements', 'no_ads'], ['adSlots', 'no_ads_slots'], ['playerAds', 'no_ads_player']];
+  var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, reqPatched: 0, reqErrors: 0, initialPruned: 0, skips: 0, seeks: 0, mutes: 0 };
 
   // 1.0.6 지연 계측 링 버퍼 (최근 것만 — 메모리 작게, 동작은 건드리지 않음)
   var TIMING_CAP = 20, VIDEO_CAP = 25;
@@ -52,53 +59,395 @@
     try { return TARGET_RE.test(String(u)); } catch (e) { return false; }
   }
 
+  function hasOwn(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isArr(o) { return Object.prototype.toString.call(o) === '[object Array]'; }
+
+  // ---------------------------------------------------------------- ① 요청(Request) 레벨 (1.0.9)
+  // 쇼츠 요청인가 — 쇼츠 URL(/shorts/<id> 또는 /shorts/)이나 본문의 isShorts·videoId 맥락으로 판별한다.
+  // 쇼츠는 절대 건드리지 않는다.
+  function isShortsReq(url, text) {
+    try {
+      if (/\/shorts(?:\/|[?#]|$)/.test(String(url || ''))) return true;
+      if (text && /"isShorts"\s*:\s*true/.test(text)) return true;
+      var p = String(location.pathname || '');
+      if (/^\/shorts(?:\/|$)/.test(p)) {
+        var m = p.match(/^\/shorts\/([^\/?#]+)/);
+        var sid = m ? m[1] : '';
+        var vm = text ? String(text).match(/"videoId"\s*:\s*"([^"]+)"/) : null;
+        var vid = vm ? vm[1] : '';
+        if (!sid || !vid || vid === sid) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  // JSON 요청 객체에 params = "eAFgAQ" 를 걸고 context.client.configInfo.appInstallData 를 지운다.
+  // contentPlaybackContext.lactMilliseconds 같은 기존 필드는 건드리지 않는다. 바꾼 칸 수를 돌려준다.
+  function patchReqObject(root) {
+    var n = 0;
+    // 최상위 요청 body.params
+    if (root.params !== ADS_PARAMS) {
+      try { root.params = ADS_PARAMS; n++; } catch (e) {}
+    }
+    // get_watch: body.playerRequest.params
+    if (root.playerRequest && typeof root.playerRequest === 'object' && !isArr(root.playerRequest)
+        && root.playerRequest.params !== ADS_PARAMS) {
+      try { root.playerRequest.params = ADS_PARAMS; n++; } catch (e) {}
+    }
+    n += patchReqWalk(root, 0);
+    return n;
+  }
+
+  function patchReqWalk(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 30) return 0;
+    var n = 0, k, i;
+    if (isArr(o)) {
+      for (i = 0; i < o.length; i++) n += patchReqWalk(o[i], depth + 1);
+      return n;
+    }
+    // contentPlaybackContext 를 가진 (중첩) 요청 노드에도 params
+    if (hasOwn(o, 'contentPlaybackContext') && o.params !== ADS_PARAMS) {
+      try { o.params = ADS_PARAMS; n++; } catch (e) {}
+    }
+    // 각 playbackContext 쪽 — 기존 필드(contentPlaybackContext 포함)는 그대로 두고 params 만
+    if (o.playbackContext && typeof o.playbackContext === 'object' && !isArr(o.playbackContext)
+        && o.playbackContext.params !== ADS_PARAMS) {
+      try { o.playbackContext.params = ADS_PARAMS; n++; } catch (e) {}
+    }
+    // context.client.configInfo.appInstallData 삭제
+    if (o.context && typeof o.context === 'object'
+        && o.context.client && typeof o.context.client === 'object'
+        && o.context.client.configInfo && typeof o.context.client.configInfo === 'object'
+        && hasOwn(o.context.client.configInfo, 'appInstallData')) {
+      try { delete o.context.client.configInfo.appInstallData; n++; } catch (e) {}
+    }
+    for (k in o) {
+      if (hasOwn(o, k) && o[k] && typeof o[k] === 'object') n += patchReqWalk(o[k], depth + 1);
+    }
+    return n;
+  }
+
+  // 요청 JSON 글 — contentPlaybackContext 가 들어 있는 일반 영상 요청만 바꾼다(쇼츠 제외).
+  // 바꿀 것이 없거나 JSON 이 아니면 null (부른 쪽이 원래 본문을 그대로 보낸다 — fail-safe).
+  function patchReqText(text, url) {
+    if (typeof text !== 'string' || text.length < 2) return null;
+    if (text.indexOf('contentPlaybackContext') < 0) return null;
+    var t = text.replace(/^\s+/, '');
+    if (t.charAt(0) !== '{') return null;
+    if (isShortsReq(url, text)) return null;
+    var o;
+    try { o = JSON.parse(t); } catch (e) { stats.reqErrors++; return null; }
+    if (!o || typeof o !== 'object' || isArr(o)) return null;
+    var n = 0;
+    try { n = patchReqObject(o); } catch (e) { stats.reqErrors++; return null; }
+    if (!n) return null;
+    var out;
+    try { out = JSON.stringify(o); } catch (e) { stats.reqErrors++; return null; }
+    stats.reqPatched++;
+    return out;
+  }
+
+  // fetch·Request·XHR 보내기 직전 요청 본문을 고친다. 문자열·Uint8Array·ArrayBuffer 를 다루며
+  // 고칠 것이 없거나 실패하면 null (원래 본문을 그대로 보낸다 — fail-safe).
+  function patchReqBody(body, url) {
+    if (body == null) return null;
+    try {
+      if (typeof body === 'string') return patchReqText(body, url);
+      if (typeof URLSearchParams === 'function' && body instanceof URLSearchParams) return null;
+      var bytes = null, isAb = false;
+      if (typeof ArrayBuffer === 'function' && body instanceof ArrayBuffer) {
+        bytes = new Uint8Array(body); isAb = true;
+      } else if (typeof ArrayBuffer === 'function' && ArrayBuffer.isView && ArrayBuffer.isView(body)) {
+        bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+      } else {
+        return null;
+      }
+      if (!bytes || bytes.length < 2) return null;
+      if (bytes[0] === 0x1f && bytes[1] === 0x8b) return null;    // gzip (TextEncoder 훅이 미리 고침)
+      var b0 = bytes[0];
+      if (b0 !== 0x7b && b0 !== 0x20 && b0 !== 0x09 && b0 !== 0x0a && b0 !== 0x0d) return null;
+      var text = new TextDecoder('utf-8').decode(bytes);
+      var patched = patchReqText(text, url);
+      if (patched === null) return null;
+      var enc;
+      inEncode = 1;
+      try { enc = new TextEncoder().encode(patched); } finally { inEncode = 0; }
+      if (isAb) return enc.buffer.slice(enc.byteOffset, enc.byteOffset + enc.byteLength);
+      return enc;
+    } catch (e) {
+      stats.reqErrors++;
+      return null;
+    }
+  }
+
+  // gzip·바이트 요청 대비 — 플레이어 요청 JSON 글을 TextEncoder.encode 가 받는 순간 고친다.
+  // (fetch 가 이미 고친 글은 두 번 해도 그대로 — 멱등. 주소를 모르므로 player/get_watch 모양만 본다)
+  var inEncode = 0;
+  function wrapTextEncoder() {
+    if (typeof TextEncoder !== 'function' || !TextEncoder.prototype || typeof TextEncoder.prototype.encode !== 'function') return;
+    var orig = TextEncoder.prototype.encode;
+    TextEncoder.prototype.encode = function (str) {
+      if (!inEncode && typeof str === 'string' && str.length > 2 && str.indexOf('contentPlaybackContext') >= 0
+          && /^\s*\{/.test(str)) {
+        try {
+          var t = str.replace(/^\s+/, '');
+          if (!/"browseId"|"continuation"|"query"/.test(t.slice(0, 200))) {
+            var out = patchReqText(str, /^\/shorts(?:\/|$)/.test(String(location.pathname || '')) ? '/shorts/' : '');
+            if (out !== null) str = out;
+          }
+        } catch (e) { stats.reqErrors++; }
+      }
+      return orig.apply(this, arguments.length ? [str] : arguments);
+    };
+  }
+
+  // new Request(url, { body }) 로 미리 만들어 두는 요청도 본문을 고친다
+  function wrapRequest() {
+    var Orig = window.Request;
+    if (typeof Orig !== 'function') return;
+    function WrappedRequest(input, init) {
+      try {
+        var u = typeof input === 'string' ? input : (input && input.url) || '';
+        if (targetUrl(u) && init && typeof init === 'object' && init.body != null) {
+          var nb = patchReqBody(init.body, u);
+          if (nb !== null) {
+            var copy = {};
+            for (var k in init) { if (hasOwn(init, k)) copy[k] = init[k]; }
+            copy.body = nb;
+            init = copy;
+          }
+        }
+      } catch (e) { stats.reqErrors++; }
+      return new Orig(input, init);
+    }
+    WrappedRequest.prototype = Orig.prototype;
+    try { Object.setPrototypeOf(WrappedRequest, Orig); } catch (e) {}
+    window.Request = WrappedRequest;
+  }
+
+  // ---------------------------------------------------------------- ② 응답 no_ads 키 이름 치환 (1.0.9)
+  // uBO trusted-replace-fetch-response 방식 — 응답 JSON 글에서 광고 목록 키 "이름만" 바꾼다.
+  // JSON.parse·재직렬화를 하지 않아 588KB 응답도 빠르고 구조를 깨뜨리지 않는다. adBreak* 는 그대로.
+  // 바꾼 것이 없으면 null.
+  function scrubText(text) {
+    if (typeof text !== 'string' || text.length < 2) return null;
+    var n = 0;
+    var out = text
+      .replace(/"adPlacements"\s*:/g, function () { n++; return '"no_ads":'; })
+      .replace(/"adSlots"\s*:/g, function () { n++; return '"no_ads_slots":'; })
+      .replace(/"playerAds"\s*:/g, function () { n++; return '"no_ads_player":'; });
+    if (!n) return null;
+    stats.scrubbed++;
+    stats.fields += n;
+    return { text: out, fields: n };
+  }
+
+  // XHR responseType=json — 이미 객체로 파싱된 응답에서 키 이름만 옮긴다 (adBreak* 는 그대로).
+  function scrubObject(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 60) return 0;
+    var n = 0, k;
+    if (isArr(o)) {
+      for (k = 0; k < o.length; k++) n += scrubObject(o[k], depth + 1);
+      return n;
+    }
+    for (var i = 0; i < OBJ_RENAME.length; i++) {
+      if (!hasOwn(o, OBJ_RENAME[i][0])) continue;
+      try { o[OBJ_RENAME[i][1]] = o[OBJ_RENAME[i][0]]; delete o[OBJ_RENAME[i][0]]; n++; } catch (e) {}
+    }
+    for (k in o) {
+      if (hasOwn(o, k) && o[k] && typeof o[k] === 'object') n += scrubObject(o[k], depth + 1);
+    }
+    return n;
+  }
+
   // ---------------------------------------------------------------- fetch
-  // 1.0.8 — 응답 본문을 읽지도 바꾸지도 않는다. 원래 promise 를 그대로 돌려주고,
-  //        응답이 온 시간(netMs)만 옆에서 재서 timings 에 남긴다.
+  function patchInitBody(init, url) {
+    if (!init || typeof init !== 'object' || init.body == null) return null;
+    var nb = patchReqBody(init.body, url);
+    if (nb === null) return null;
+    var copy = {};
+    for (var k in init) { if (hasOwn(init, k)) copy[k] = init[k]; }
+    copy.body = nb;
+    return copy;
+  }
+
   function wrapFetch() {
     if (typeof window.fetch !== 'function') return;
     var orig = window.fetch;
     window.fetch = function (input, init) {
       var t0 = nowMs();   // fetch() 를 부른 순간 — 네트워크 RTT 의 시작
-      var p = orig.apply(this, arguments);
       var u = '';
       try { u = typeof input === 'string' ? input : (input && (input.url || String(input))) || ''; } catch (e) {}
-      if (!targetUrl(u) || !p || typeof p.then !== 'function') return p;
+      var isTarget = targetUrl(u);
+      var callArgs = arguments;
+      if (isTarget) {
+        try {
+          var newInit = patchInitBody(init, u);
+          if (newInit) callArgs = [input, newInit];
+        } catch (e) { stats.reqErrors++; }
+      }
+      var p = orig.apply(this, callArgs);
+      if (!isTarget || !p || typeof p.then !== 'function') return p;
       var rec = { kind: urlKind(u), at: t0, wall: Date.now(),
         netMs: -1, textMs: -1, scrubMs: -1, bytes: 0, fields: 0 };
-      p.then(function () {
+      var pushed = false;
+      function finish() { if (!pushed) { pushed = true; pushRing(timings, TIMING_CAP, rec); } }
+      return p.then(function (res) {
+        var tNet = nowMs();   // 응답 promise 가 풀린 순간
         stats.fetch++;
-        rec.netMs = Math.max(0, nowMs() - t0);   // 응답 promise 가 풀린 순간
-        pushRing(timings, TIMING_CAP, rec);
-      }, function () {
+        rec.netMs = Math.max(0, tNet - t0);
+        try {
+          if (!res || typeof res.clone !== 'function') { finish(); return res; }
+          if (res.status === 204 || res.status === 205 || res.status === 304) { finish(); return res; }
+          return res.clone().text().then(function (text) {
+            var tText = nowMs();   // res.clone().text() 가 끝난 순간
+            var cleaned = scrubText(text);
+            var tScrub = nowMs();   // 키 이름 치환이 끝난 순간
+            rec.textMs = Math.max(0, tText - tNet);
+            rec.scrubMs = Math.max(0, tScrub - tText);
+            rec.bytes = text.length;
+            rec.fields = cleaned ? cleaned.fields : 0;
+            finish();
+            if (!cleaned) return res;
+            var h = new Headers(res.headers);
+            h.delete('content-length');
+            h.delete('content-encoding');
+            h.delete('transfer-encoding');
+            var out = new Response(cleaned.text, { status: res.status, statusText: res.statusText, headers: h });
+            try { Object.defineProperty(out, 'url', { value: res.url }); } catch (e) {}
+            return out;
+          }).catch(function () { finish(); return res; });
+        } catch (e) { finish(); return res; }
+      }, function (err) {
         rec.netMs = Math.max(0, nowMs() - t0);
-        pushRing(timings, TIMING_CAP, rec);
+        finish();
+        throw err;
       });
-      return p;   // 원래 fetch 가 돌려준 promise·응답을 그대로 — 본문을 건드리지 않는다
     };
   }
 
   // ---------------------------------------------------------------- XMLHttpRequest
-  // 1.0.8 — responseText·response 를 덮어쓰지 않는다. 대상 요청 수만 센다.
+  function xhrText(xhr, raw) {
+    if (typeof raw !== 'string') return raw;
+    var c = xhr.__mybYtAdCache;
+    if (c && c.raw === raw) return c.out;
+    var cleaned = null;
+    try { cleaned = scrubText(raw); } catch (e) { cleaned = null; }
+    var out = cleaned === null ? raw : cleaned.text;
+    try { xhr.__mybYtAdCache = { raw: raw, out: out }; } catch (e) {}
+    return out;
+  }
+
+  function attachXhr(xhr, rtDesc, rDesc) {
+    if (!xhr || xhr.__mybYtAdXhr || !targetUrl(xhr.__mybYtAdUrl)) return;
+    xhr.__mybYtAdXhr = 1;
+    if (rtDesc && typeof rtDesc.get === 'function') {
+      try {
+        Object.defineProperty(xhr, 'responseText', {
+          configurable: true,
+          get: function () {
+            var raw = rtDesc.get.call(this);
+            var rt = this.responseType || '';
+            if (rt !== '' && rt !== 'text') return raw;
+            return xhrText(this, raw);
+          }
+        });
+      } catch (e) {}
+    }
+    if (rDesc && typeof rDesc.get === 'function') {
+      try {
+        Object.defineProperty(xhr, 'response', {
+          configurable: true,
+          get: function () {
+            var raw = rDesc.get.call(this);
+            var rt = this.responseType || '';
+            if (rt === '' || rt === 'text') return xhrText(this, raw);
+            if (rt === 'json' && raw && typeof raw === 'object') {
+              var n = scrubObject(raw, 0);
+              if (n) { stats.scrubbed++; stats.fields += n; }
+              return raw;
+            }
+            return raw;
+          }
+        });
+      } catch (e) {}
+    }
+  }
+
   function wrapXhr() {
     var X = window.XMLHttpRequest;
     if (!X || !X.prototype) return;
     var proto = X.prototype;
     var origOpen = proto.open, origSend = proto.send;
     if (typeof origOpen !== 'function' || typeof origSend !== 'function') return;
+    var rtDesc = null, rDesc = null;
+    try { rtDesc = Object.getOwnPropertyDescriptor(proto, 'responseText'); } catch (e) {}
+    try { rDesc = Object.getOwnPropertyDescriptor(proto, 'response'); } catch (e) {}
     proto.open = function (method, url) {
       try {
         this.__mybYtAdUrl = typeof url === 'string' ? url : (url && (url.href || String(url))) || '';
+        this.__mybYtAdXhr = 0;
+        this.__mybYtAdCache = null;
       } catch (e) {}
       return origOpen.apply(this, arguments);
     };
-    proto.send = function () {
-      try { if (targetUrl(this.__mybYtAdUrl)) stats.xhr++; } catch (e) {}
-      return origSend.apply(this, arguments);
+    proto.send = function (body) {
+      var args = arguments;
+      try {
+        if (targetUrl(this.__mybYtAdUrl)) {
+          stats.xhr++;
+          if (args.length > 0 && args[0] != null) {
+            var nb = patchReqBody(args[0], this.__mybYtAdUrl);
+            if (nb !== null) { args = Array.prototype.slice.call(arguments); args[0] = nb; }
+          }
+          attachXhr(this, rtDesc, rDesc);
+        }
+      } catch (e) { stats.reqErrors++; args = arguments; }
+      return origSend.apply(this, args);
     };
   }
 
-  // ---------------------------------------------------------------- DOM 즉시 넘기기
+  // ---------------------------------------------------------------- ③ ytInitialPlayerResponse 초기 객체 정리 (1.0.9)
+  // 페이지 첫 로드 때 이미 있던 객체와, Object.defineProperty setter 로 뒤에 들어오는 객체에서
+  // adPlacements · playerAds · adSlots 를 undefined 로 정리한다 (uBO set 스크립트릿과 같은 효과).
+  function pruneInitial(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 60) return 0;
+    var n = 0, k;
+    if (isArr(o)) {
+      for (k = 0; k < o.length; k++) n += pruneInitial(o[k], depth + 1);
+      return n;
+    }
+    for (var i = 0; i < AD_KEYS.length; i++) {
+      k = AD_KEYS[i];
+      if (!hasOwn(o, k) || o[k] === undefined) continue;
+      try { o[k] = undefined; n++; } catch (e) {}
+    }
+    for (k in o) {
+      if (hasOwn(o, k) && o[k] && typeof o[k] === 'object') n += pruneInitial(o[k], depth + 1);
+    }
+    return n;
+  }
+
+  function installInitialPruner() {
+    try {
+      var cur = window.ytInitialPlayerResponse;
+      if (cur && typeof cur === 'object') stats.initialPruned += pruneInitial(cur, 0);
+      var d = Object.getOwnPropertyDescriptor(window, 'ytInitialPlayerResponse');
+      if (d && d.configurable === false) return;
+      var val = cur;
+      Object.defineProperty(window, 'ytInitialPlayerResponse', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return val; },
+        set: function (v) {
+          try { if (v && typeof v === 'object') stats.initialPruned += pruneInitial(v, 0); } catch (e) {}
+          val = v;
+        }
+      });
+    } catch (e) {}
+  }
+
+  // ---------------------------------------------------------------- DOM 즉시 넘기기 (최후 안전망)
   var AD_ACTIVE_SEL = '.ad-showing, .ad-interrupting';
   var AD_OVERLAY_SEL = '.ytp-ad-player-overlay, ytm-ad-overlay, .ytm-ad-overlay';
   var SKIP_SEL = '.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-overlay-close-button';
@@ -267,17 +616,21 @@
     }
   }
 
+  installInitialPruner();
+  wrapTextEncoder();
+  wrapRequest();
   wrapFetch();
   wrapXhr();
   startObserver();
   listenVideoEvents();
 
-  // 광고 데이터 추출(AdDebugExport)에서 읽는 상태 — 다음 로그에 스크럽 없음(skip-only)과 지금 광고 여부가 남는다
+  // 광고 데이터 추출(AdDebugExport)에서 읽는 상태 — 다음 로그에 요청 변조·응답 치환·초기 정리·지금 광고 여부가 남는다
   window.__mybYtAdScrubInfo = function () {
     return {
       active: true, host: String(location.hostname || ''),
       scrubMode: SCRUB_MODE,
       fetch: stats.fetch, xhr: stats.xhr, scrubbed: stats.scrubbed, fields: stats.fields,
+      reqPatched: stats.reqPatched, reqErrors: stats.reqErrors, initialPruned: stats.initialPruned,
       skips: stats.skips, adSkipCount: stats.skips, seeks: stats.seeks, mutes: stats.mutes,
       timer: !!adTimer, adNow: adActive(),
       timings: timings.slice(), videoEvents: videoEvents.slice()

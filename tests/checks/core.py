@@ -841,8 +841,8 @@ def check_adblock_thread_101():
           and "private static String readAsset(AssetManager assets, String name)" in ad)
     check("Rust JNI는 panic을 catch_unwind로 잡고 panic=abort를 쓰지 않는다",
           "catch_unwind" in lib_rs and 'panic = "abort"' not in cargo)
-    check("버전 1.0.8 · versionCode 9", 'versionName "1.0.8"' in gradle
-          and re.search(r"\bversionCode\s+9\b", gradle) is not None)
+    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
+          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
 
 
 def check_ad_debug_export_102():
@@ -991,19 +991,34 @@ def check_yt_adblock_103():
     check("yt_ad_scrub.js: 중복 주입 가드 + 유튜브 호스트 확인",
           "if (window.__mybYtAdScrub) return;" in scrub and "window.__mybYtAdScrub = 1;" in scrub
           and r"if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;" in scrub)
-    check("yt_ad_scrub.js (1.0.8 2안): player·get_watch 응답을 바꾸지 않는다 (빈 배열·삭제·scrubText·초기 응답 변조 없음)",
-          "var SCRUB_MODE = 'skip-only';" in scrub_code
-          and "AD_EMPTY_KEYS" not in scrub_code and "AD_KEEP_KEYS" not in scrub_code
-          and "scrubObject" not in scrub_code and "scrubText" not in scrub_code
-          and "ytInitialPlayerResponse" not in scrub_code and "delete o[" not in scrub_code)
-    check("yt_ad_scrub.js (1.0.8): fetch 응답을 읽거나 새로 만들지 않는다 (clone·new Response·헤더 삭제 없음) · 원래 promise 반환",
-          "res.clone" not in scrub_code and "new Response" not in scrub_code and "h.delete(" not in scrub_code
-          and ".text()" not in scrub_code and "return p;" in scrub_code
-          and "rec.netMs = Math.max(0, nowMs() - t0);" in scrub_code)
-    check("yt_ad_scrub.js (1.0.8): XMLHttpRequest 응답(responseText·response)을 바꾸지 않는다 (대상 요청 수만 셈)",
-          "XMLHttpRequest" in scrub_code and "Object.defineProperty(xhr" not in scrub_code
-          and "attachXhr" not in scrub_code and "xhrText" not in scrub_code
-          and "if (targetUrl(this.__mybYtAdUrl)) stats.xhr++;" in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): 요청 레벨 — contentPlaybackContext 요청에 params eAFgAQ · appInstallData 삭제 · lactMilliseconds 보존",
+          "var SCRUB_MODE = 'proactive-request+no_ads';" in scrub_code
+          and "var ADS_PARAMS = 'eAFgAQ';" in scrub_code
+          and "text.indexOf('contentPlaybackContext') < 0" in scrub_code
+          and "root.params = ADS_PARAMS;" in scrub_code
+          and "root.playerRequest.params = ADS_PARAMS;" in scrub_code
+          and "o.playbackContext.params = ADS_PARAMS;" in scrub_code
+          and "delete o.context.client.configInfo.appInstallData;" in scrub_code
+          and "lactMilliseconds" not in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): 응답 키 이름만 치환(no_ads·no_ads_slots·no_ads_player) · adBreak* 보존 · 새 Response 헤더 삭제 · 실패 시 원본",
+          '.replace(/"adPlacements"\\s*:/g' in scrub_code and "return '\"no_ads\":';" in scrub_code
+          and '.replace(/"adSlots"\\s*:/g' in scrub_code and "return '\"no_ads_slots\":';" in scrub_code
+          and '.replace(/"playerAds"\\s*:/g' in scrub_code and "return '\"no_ads_player\":';" in scrub_code
+          and "adBreak" not in scrub_code
+          and "res.clone().text()" in scrub_code and "new Headers(res.headers)" in scrub_code
+          and "h.delete('content-length');" in scrub_code and "h.delete('content-encoding');" in scrub_code
+          and "h.delete('transfer-encoding');" in scrub_code
+          and "new Response(cleaned.text, { status: res.status, statusText: res.statusText, headers: h })" in scrub_code
+          and "if (!cleaned) return res;" in scrub_code
+          and ".catch(function () { finish(); return res; });" in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): XHR responseText·response 게터(키 이름만) · TextEncoder 훅 · ytInitialPlayerResponse 정리",
+          "XMLHttpRequest" in scrub_code and "Object.defineProperty(xhr, 'responseText'" in scrub_code
+          and "Object.defineProperty(xhr, 'response'" in scrub_code
+          and "attachXhr" in scrub_code and "xhrText" in scrub_code
+          and "var nb = patchReqBody(args[0], this.__mybYtAdUrl);" in scrub_code
+          and "TextEncoder.prototype.encode = function (str)" in scrub_code
+          and "Object.defineProperty(window, 'ytInitialPlayerResponse', {" in scrub_code
+          and "function pruneInitial(o, depth)" in scrub_code)
     check("yt_ad_scrub.js: 광고 순간 음소거(원래 muted 복원)·끝 직전(d-0.1) 이동·임시 16배속·건너뛰기/닫기 클릭",
           "ad-showing" in scrub and "ad-interrupting" in scrub and ".ytp-ad-player-overlay" in scrub
           and "restoreMuted()" in scrub and "var target = Math.max(0, d - 0.1);" in scrub
@@ -1027,8 +1042,8 @@ def check_yt_adblock_103():
     check("웹 테스트 test_youtube.py 가 yt_ad_scrub.js 를 확인",
           'js("yt_ad_scrub.js")' in web and "test_yt_ad_scrub" in web)
     check("run_tests.py STATIC_ONLY_JAVA 에 YtAdBlock.java", '"YtAdBlock.java"' in runner)
-    check("버전 1.0.8 · versionCode 9", 'versionName "1.0.8"' in gradle
-          and re.search(r"\bversionCode\s+9\b", gradle) is not None)
+    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
+          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
     check("README 에 1.0.3 설명", "1.0.3" in readme)
 
 
@@ -1103,8 +1118,8 @@ def check_yt_adblock_104():
           "YtAdBlock.isAdStatus" in chk and "YtAdBlock.isPageadId" in chk
           and "YtAdBlock.AD_STATUS_JS" in chk and "YtAdBlock.PAGEAD_ID_JSON" in chk
           and "YtAdBlock.corsHeaders" in chk and "measurement/follow_on/" in chk)
-    check("버전 1.0.8 · versionCode 9", 'versionName "1.0.8"' in gradle
-          and re.search(r"\bversionCode\s+9\b", gradle) is not None)
+    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
+          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.4 서로게이트 설명",
           "1.0.4" in readme and "ad_status.js" in readme and "서로게이트" in readme
           and "| **1.0.4** |" in docs_v and "1.0.4" in docs_map and "isAdStatus" in docs_map)
@@ -1165,8 +1180,8 @@ def check_yt_adblock_105():
     check("yt_ad_reload.js 자산·Js.YT_AD_RELOAD 읽기는 보존 (주입만 끔)",
           (ROOT / "app/src/main/assets/js/yt_ad_reload.js").exists()
           and 'read(c, "yt_ad_reload.js")' in js_java and "YT_AD_RELOAD" in js_java)
-    check("버전 1.0.8 · versionCode 9", 'versionName "1.0.8"' in gradle
-          and re.search(r"\bversionCode\s+9\b", gradle) is not None)
+    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
+          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.5 (첫 영상·yt_ad_reload 자동 새로고침 끔) 설명",
           "1.0.5" in readme and "yt_ad_reload" in readme and "| **1.0.5** |" in docs_v
           and "1.0.5" in docs_map)
@@ -1201,14 +1216,18 @@ def check_yt_adblock_106():
           and "if (arr.length > cap) arr.shift();" in scrub)
     check("yt_ad_scrub.js: Math.round(performance.now()) · Date.now() 시계",
           "Math.round(performance.now())" in scrub and "wall: Date.now()" in scrub)
-    check("yt_ad_scrub.js: fetch 한 건마다 kind·at·netMs·textMs·scrubMs·bytes·fields (1.0.8: 본문 안 읽어 textMs·scrubMs -1 · bytes·fields 0)",
+    check("yt_ad_scrub.js: fetch 한 건마다 kind·at·netMs·textMs·scrubMs·bytes·fields (1.0.9: 본문을 다시 읽어 키 이름을 바꾸므로 textMs·scrubMs·bytes·fields 를 잼)",
           "netMs: -1, textMs: -1, scrubMs: -1, bytes: 0, fields: 0" in scrub
-          and "rec.netMs = Math.max(0, nowMs() - t0);" in scrub
+          and "rec.netMs = Math.max(0, tNet - t0);" in scrub
+          and "rec.textMs = Math.max(0, tText - tNet);" in scrub
+          and "rec.scrubMs = Math.max(0, tScrub - tText);" in scrub
+          and "rec.bytes = text.length;" in scrub
           and "pushRing(timings, TIMING_CAP, rec);" in scrub
           and "kind: urlKind(u)" in scrub and "'get_watch' : 'player'" in scrub)
-    check("yt_ad_scrub.js: t0는 fetch() 호출 순간 · 응답 promise 가 풀리면 netMs만 기록 (성공·실패 모두)",
+    check("yt_ad_scrub.js: t0는 fetch() 호출 순간 · 성공은 tNet-t0 · 실패도 netMs 기록 (성공·실패 모두)",
           "var t0 = nowMs();" in scrub
-          and scrub.count("rec.netMs = Math.max(0, nowMs() - t0);") == 2
+          and "rec.netMs = Math.max(0, tNet - t0);" in scrub
+          and scrub.count("rec.netMs = Math.max(0, nowMs() - t0);") == 1
           and "stats.fetch++;" in scrub)
     check("yt_ad_scrub.js: <video> 7종 document 캡처 패시브 리스너",
           "['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'emptied']" in scrub
@@ -1227,27 +1246,24 @@ def check_yt_adblock_106():
           "out.ytAd=window.__mybYtAdScrubInfo();" in exp and "JSON.stringify(out,null,1)" in exp)
     check("웹 테스트가 timings·videoEvents 기록을 확인",
           "__mybYtAdScrubInfo().timings" in web and "videoEvents" in web)
-    check("버전 1.0.8 · versionCode 9", 'versionName "1.0.8"' in gradle
-          and re.search(r"\bversionCode\s+9\b", gradle) is not None)
+    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
+          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.6 지연 계측(timings) 설명",
           "1.0.6" in readme and "timings" in readme and "| **1.0.6** |" in docs_v
           and "1.0.6" in docs_map and "timings" in docs_map)
 
 
 def check_yt_adblock_107():
-    """1.0.7 → 1.0.8 (2안) — 광고 칸 빈 배열 변조를 끄고 응답을 원본 그대로 통과시킨다.
+    """1.0.7 → 1.0.8 → 1.0.9 — 유튜브 광고 칸 변조 이력 회귀 감시.
 
-    1.0.7 실기기 로그(2026-12-27 19:21, m.youtube.com, v1.0.7): get_watch(588KB, 스크럽 10ms)에서
-    adPlacements·playerAds·adSlots 를 빈 배열 [] 로 바꾸고 adBreak* 를 보존해도
-    video:loadstart(8,570ms) → video:loadedmetadata(24,661ms) 사이 16.1초 멈춤이 그대로 재현됐다.
-    광고 차단을 끄면 0초에 바로 재생됐다. 사용자가 2안(즉시 스킵만)을 확정:
-    - yt_ad_scrub.js 는 player·get_watch 응답의 어떤 필드도 지우거나 바꾸지 않는다 — 원본 그대로 통과,
-      scrubMode: "skip-only" · scrubbed: 0 · fields: 0.
-    - YtAdBlock 의 ad.js 빈 스텁은 제거하고 원본 ad.js 를 통과시킨다(KIND_AD_SCRIPT·STUB_JS 없음).
-    - ad_status.js·pagead/id 서로게이트와 measurement/follow_on/·/api/stats/ads·/ytcs/adview·/ytcs/adinteraction
-      ·/pagead/ 차단은 그대로 두고, 빈 메뉴 토글 M_YT_AD_NOTICE·M_YT_AD_LIMIT 도 건드리지 않는다.
+    1.0.7: adPlacements·playerAds·adSlots → 빈 배열 [] (adBreak* 보존) — 17초 멈춤.
+    1.0.8 (2안): 응답 무변조(skip-only) + ad.js 원본 통과.
+    1.0.9: 응답 JSON 글에서 광고 목록 키 "이름만" no_ads·no_ads_slots·no_ads_player 로 바꾼다
+    (uBO trusted-replace-fetch-response 방식 · JSON.parse 없음) — [] 치환·필드 삭제는 쓰지 않고
+    adBreakHeartbeatParams·adBreakParams 는 건드리지 않는다. ad.js 원본 통과·서로게이트·광고 경로 차단·
+    shouldInterceptRequest view. 0건·빈 메뉴 토글 M_YT_AD_NOTICE·M_YT_AD_LIMIT 는 그대로.
     """
-    log("1.0.8 (2안) 유튜브 응답 무변조 · ad.js 원본 통과")
+    log("1.0.9 유튜브 응답 no_ads 키 이름 치환 · ad.js 원본 통과 · adBreak* 보존")
     jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
     scrub = (JS_DIR / "yt_ad_scrub.js").read_text(encoding="utf-8")
     yt = (jd / "YtAdBlock.java").read_text(encoding="utf-8")
@@ -1257,18 +1273,18 @@ def check_yt_adblock_107():
     docs_v = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
     web = (ROOT / "tests/web/test_youtube.py").read_text(encoding="utf-8")
 
-    check("yt_ad_scrub.js (1.0.8): 광고 칸 [] 치환·삭제(scrubObject·AD_EMPTY_KEYS·AD_KEEP_KEYS) 제거 — 원본 응답 그대로",
+    check("yt_ad_scrub.js (1.0.9): 빈 배열 [] 치환·필드 삭제 없음 (AD_EMPTY_KEYS·AD_KEEP_KEYS·isEmptyArray·o[k] = [] 없음)",
           "AD_EMPTY_KEYS" not in scrub and "AD_KEEP_KEYS" not in scrub
-          and "scrubObject" not in scrub and "scrubText" not in scrub
-          and "isEmptyArray" not in scrub and "delete o[" not in scrub
-          and "o[k] = []" not in scrub and "new Response" not in scrub)
-    check("yt_ad_scrub.js (1.0.8): scrubMode skip-only · scrubbed 0 · fields 0 를 __mybYtAdScrubInfo 에 표시",
-          "var SCRUB_MODE = 'skip-only';" in scrub and "scrubMode: SCRUB_MODE," in scrub
-          and "var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, skips: 0, seeks: 0, mutes: 0 };" in scrub)
-    check("yt_ad_scrub.js (1.0.8): 1.0.6 지연 계측(timings·videoEvents) 유지",
+          and "isEmptyArray" not in scrub and "o[k] = []" not in scrub
+          and "delete o[k]" not in scrub)
+    check("yt_ad_scrub.js (1.0.9): scrubMode proactive-request+no_ads · reqPatched·reqErrors·initialPruned·scrubbed·fields 를 __mybYtAdScrubInfo 에 표시",
+          "var SCRUB_MODE = 'proactive-request+no_ads';" in scrub and "scrubMode: SCRUB_MODE," in scrub
+          and "reqPatched: stats.reqPatched, reqErrors: stats.reqErrors, initialPruned: stats.initialPruned," in scrub
+          and "var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, reqPatched: 0, reqErrors: 0, initialPruned: 0, skips: 0, seeks: 0, mutes: 0 };" in scrub)
+    check("yt_ad_scrub.js (1.0.9): 1.0.6 지연 계측(timings·videoEvents) 유지",
           "var TIMING_CAP = 20, VIDEO_CAP = 25;" in scrub
           and "timings: timings.slice(), videoEvents: videoEvents.slice()" in scrub)
-    check("YtAdBlock (1.0.8): ad.js 스텁 제거 · 서로게이트(ad_status.js·pagead/id)·measurement/follow_on/·광고 경로 차단은 그대로",
+    check("YtAdBlock (1.0.9): ad.js 스텁 없음 · 서로게이트(ad_status.js·pagead/id)·measurement/follow_on/·광고 경로 차단은 그대로",
           "KIND_AD_SCRIPT" not in yt and "STUB_JS" not in yt and "stubScriptResponse" not in yt
           and 'AD_STATUS_JS = "window.google_ad_status = 1;\\n"' in yt
           and 'PAGEAD_ID_JSON = "{}"' in yt and "measurement/follow_on/" in yt
@@ -1280,14 +1296,14 @@ def check_yt_adblock_107():
     check("shouldInterceptRequest view. 0건 유지 · ad.js 는 통과 이유만 남기고 막지 않음",
           re.search(r"\bview\s*\.", code) is None
           and "YtAdBlock.REASON_AD_SCRIPT_PASS" in body and "blocked = true;" not in body.split("isPlayerAdScript(url)")[1].split("}")[0])
-    check("빈 메뉴 토글 M_YT_AD_NOTICE·M_YT_AD_LIMIT 유지 (1.0.8 범위 밖)",
+    check("빈 메뉴 토글 M_YT_AD_NOTICE·M_YT_AD_LIMIT 유지 (범위 밖)",
           "M_YT_AD_NOTICE" in menu and "M_YT_AD_LIMIT" in menu)
-    check("웹 테스트가 1.0.8 응답 무변조(원본 그대로 · scrubMode skip-only)를 확인",
-          "1.0.8" in web and "scrubMode" in web and "SCRUB_PLAYER_JSON" in web
-          and 'r["text"] == SCRUB_PLAYER_JSON' in web and 'g["text"] == SCRUB_WATCH_JSON' in web)
-    check("버전 1.0.8 · versionCode 9", 'versionName "1.0.8"' in gradle
-          and re.search(r"\bversionCode\s+9\b", gradle) is not None)
-    check("VERSIONS 에 1.0.7·1.0.8 이력", "| **1.0.7** |" in docs_v and "| **1.0.8** |" in docs_v)
+    check("웹 테스트가 1.0.9 no_ads 키 이름 치환(원본 글에서 키만 바뀐 글)을 확인",
+          "1.0.9" in web and "no_ads" in web and "SCRUB_PLAYER_JSON" in web
+          and "_scrub_expected(SCRUB_PLAYER_JSON)" in web and "_scrub_expected(SCRUB_WATCH_JSON)" in web)
+    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
+          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("VERSIONS 에 1.0.7·1.0.8·1.0.9 이력", "| **1.0.7** |" in docs_v and "| **1.0.8** |" in docs_v and "| **1.0.9** |" in docs_v)
 
 
 def check_yt_adblock_108():
@@ -1378,8 +1394,158 @@ def check_yt_adblock_108():
           "core.check_yt_adblock_108()" in static and '"YtAdBlock.java"' in runner)
 
     # ---- 버전·문서
-    check("버전 1.0.8 · versionCode 9", 'versionName "1.0.8"' in gradle
-          and re.search(r"\bversionCode\s+9\b", gradle) is not None)
+    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
+          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
     check("README·VERSIONS·MAP·features·sites 에 1.0.8(2안) 설명",
           "1.0.8" in readme and "| **1.0.8** |" in docs_v and "1.0.8" in docs_map
           and "1.0.8" in feat and "1.0.8" in site)
+
+
+def check_yt_adblock_109():
+    """1.0.9 — 브레이브·애드가드식 근본 무광고: 요청 레벨 광고 미배정 + 응답 no_ads 키 이름 치환 + ytInitialPlayerResponse 정리.
+
+    사용자 확정: "MyBrowser Anti AdBlock v1.0.9로 요청 레벨 광고 미배정(params: eAFgAQ + appInstallData 제거)
+    + 응답 no_ads 치환 + ytInitialPlayerResponse 정리 방식으로 바꿔 줘. 스킵은 최후 안전망으로만 남겨 줘."
+    ① 요청(Request) 레벨 — /youtubei/v1/player·/get_watch 요청 본문(문자열·Uint8Array·ArrayBuffer·new Request·
+       XHR.send, gzip 은 TextEncoder.prototype.encode 훅)에 contentPlaybackContext 가 있는 일반 영상 요청
+       (쇼츠 제외)이면 params = "eAFgAQ" 를 최상위·playerRequest·playbackContext 쪽에 걸고
+       context.client.configInfo.appInstallData 를 지운다. lactMilliseconds 등 기존 필드는 건드리지 않는다.
+       reqPatched·reqErrors 계측 · 실패 시 원본 본문 그대로(fail-safe).
+    ② 응답(Response) 레벨 — /youtubei/v1/player·/get_watch 응답 JSON 글에서 키 이름만
+       "adPlacements"→"no_ads" · "adSlots"→"no_ads_slots" · "playerAds"→"no_ads_player"
+       (uBO trusted-replace-fetch-response 방식). adBreakHeartbeatParams·adBreakParams 보존 ·
+       fetch 새 Response 는 content-length·content-encoding·transfer-encoding 삭제 · 에러 시 원본 응답.
+       XHR responseText·response(responseType=json 포함).
+    ③ ytInitialPlayerResponse — 초기 객체 + Object.defineProperty setter 로 들어오는 객체에서
+       adPlacements·playerAds·adSlots = undefined (initialPruned).
+    ④ 스킵(.ad-showing 즉시 음소거·끝 직전 이동·16배속·스킵 클릭 100ms)은 최후 안전망으로만 유지.
+    ⑤ __mybYtAdScrubInfo: scrubMode "proactive-request+no_ads" · reqPatched · reqErrors · scrubbed · fields ·
+       initialPruned · adSkipCount · adNow · timings · videoEvents.
+    ⑥ YtAdBlock ad.js 원본 통과(REASON_AD_SCRIPT_PASS)·서로게이트·차단 그대로 · shouldInterceptRequest view. 0건 ·
+       빈 메뉴 토글 M_YT_AD_NOTICE·M_YT_AD_LIMIT 유지 · versionName 1.0.9 · versionCode 10.
+    """
+    log("1.0.9 요청 레벨 광고 미배정(params eAFgAQ·appInstallData) + 응답 no_ads 키 치환 + ytInitialPlayerResponse 정리")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    scrub = (JS_DIR / "yt_ad_scrub.js").read_text(encoding="utf-8")
+    scrub_code = "\n".join(l for l in scrub.split("\n") if not l.strip().startswith("//"))
+    yt = (jd / "YtAdBlock.java").read_text(encoding="utf-8")
+    bw = (jd / "BrowserWebView.java").read_text(encoding="utf-8")
+    menu = (jd / "BrowserMenu.java").read_text(encoding="utf-8")
+    exp = (jd / "AdDebugExport.java").read_text(encoding="utf-8")
+    gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    docs_v = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    docs_map = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+    feat = (ROOT / "docs/features/youtube.md").read_text(encoding="utf-8")
+    site = (ROOT / "docs/sites/youtube.md").read_text(encoding="utf-8")
+    web = (ROOT / "tests/web/test_youtube.py").read_text(encoding="utf-8")
+    statics = (ROOT / "tests/static_checks.py").read_text(encoding="utf-8")
+
+    # ---- ① 요청(Request) 레벨
+    check("yt_ad_scrub.js (1.0.9): 상수 — scrubMode proactive-request+no_ads · ADS_PARAMS eAFgAQ · reqPatched·reqErrors·initialPruned",
+          "var SCRUB_MODE = 'proactive-request+no_ads';" in scrub_code
+          and "var ADS_PARAMS = 'eAFgAQ';" in scrub_code
+          and "reqPatched: 0, reqErrors: 0, initialPruned: 0" in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): contentPlaybackContext 가 있는 요청만 — 쇼츠(URL·isShorts·videoId 맥락)는 수정하지 않는다",
+          "if (text.indexOf('contentPlaybackContext') < 0) return null;" in scrub_code
+          and "function isShortsReq(url, text)" in scrub_code
+          and "if (isShortsReq(url, text)) return null;" in scrub_code
+          and '"isShorts"\\s*:\\s*true' in scrub_code
+          and "/^\\/shorts(?:\\/|$)/" in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): params = eAFgAQ — 최상위 body.params · body.playerRequest.params · playbackContext.params (기존 필드 유지)",
+          "root.params = ADS_PARAMS;" in scrub_code
+          and "root.playerRequest.params = ADS_PARAMS;" in scrub_code
+          and "o.playbackContext.params = ADS_PARAMS;" in scrub_code
+          and "hasOwn(o, 'contentPlaybackContext') && o.params !== ADS_PARAMS" in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): context.client.configInfo.appInstallData 삭제 · lactMilliseconds 등 기존 필드는 건드리지 않는다",
+          "delete o.context.client.configInfo.appInstallData;" in scrub_code
+          and "lactMilliseconds" not in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): 요청 본문 종류 — 문자열 · Uint8Array/ArrayBuffer(TextDecoder/TextEncoder) · new Request · XHR.send · TextEncoder.prototype.encode 훅(gzip)",
+          "if (typeof body === 'string') return patchReqText(body, url);" in scrub_code
+          and "ArrayBuffer.isView(body)" in scrub_code
+          and "new TextDecoder('utf-8').decode(bytes)" in scrub_code
+          and "function wrapRequest()" in scrub_code
+          and "function WrappedRequest(input, init)" in scrub_code
+          and "var nb = patchReqBody(args[0], this.__mybYtAdUrl);" in scrub_code
+          and "TextEncoder.prototype.encode = function (str)" in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): reqPatched·reqErrors 계측 · 실패하면 원본 본문 그대로 (fail-safe)",
+          "stats.reqPatched++;" in scrub_code and "stats.reqErrors++;" in scrub_code
+          and "} catch (e) { stats.reqErrors++; return null; }" in scrub_code
+          and "if (nb === null) return null;" in scrub_code)
+
+    # ---- ② 응답 no_ads 키 이름 치환
+    check("yt_ad_scrub.js (1.0.9): 응답 키 이름만 치환 — \"adPlacements\"→\"no_ads\" · \"adSlots\"→\"no_ads_slots\" · \"playerAds\"→\"no_ads_player\" (JSON.parse 없음)",
+          '.replace(/"adPlacements"\\s*:/g' in scrub_code and "return '\"no_ads\":';" in scrub_code
+          and '.replace(/"adSlots"\\s*:/g' in scrub_code and "return '\"no_ads_slots\":';" in scrub_code
+          and '.replace(/"playerAds"\\s*:/g' in scrub_code and "return '\"no_ads_player\":';" in scrub_code
+          and "JSON.parse(text)" not in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): adBreakHeartbeatParams·adBreakParams 는 건드리지 않는다 (코드에 없음) · [] 치환·필드 삭제 없음",
+          "adBreak" not in scrub_code and "AD_EMPTY_KEYS" not in scrub_code and "AD_KEEP_KEYS" not in scrub_code
+          and "o[k] = []" not in scrub_code and "isEmptyArray" not in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): fetch 새 Response 는 content-length·content-encoding·transfer-encoding 삭제 · 에러 시 원본 응답",
+          "res.clone().text()" in scrub_code and "new Headers(res.headers)" in scrub_code
+          and "h.delete('content-length');" in scrub_code and "h.delete('content-encoding');" in scrub_code
+          and "h.delete('transfer-encoding');" in scrub_code
+          and "new Response(cleaned.text, { status: res.status, statusText: res.statusText, headers: h })" in scrub_code
+          and "if (!cleaned) return res;" in scrub_code
+          and ".catch(function () { finish(); return res; });" in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): XHR responseText·response(responseType=json 은 scrubObject 로 키만 옮김) 게터",
+          "Object.defineProperty(xhr, 'responseText'" in scrub_code
+          and "Object.defineProperty(xhr, 'response'" in scrub_code
+          and "rt === 'json' && raw && typeof raw === 'object'" in scrub_code
+          and "function scrubObject(o, depth)" in scrub_code
+          and "o[OBJ_RENAME[i][1]] = o[OBJ_RENAME[i][0]]; delete o[OBJ_RENAME[i][0]];" in scrub_code)
+
+    # ---- ③ ytInitialPlayerResponse
+    check("yt_ad_scrub.js (1.0.9): ytInitialPlayerResponse 초기 객체 + defineProperty setter — adPlacements·playerAds·adSlots = undefined",
+          "function pruneInitial(o, depth)" in scrub_code and "o[k] = undefined; n++;" in scrub_code
+          and "Object.defineProperty(window, 'ytInitialPlayerResponse', {" in scrub_code
+          and "set: function (v) {" in scrub_code
+          and "var AD_KEYS = ['adPlacements', 'playerAds', 'adSlots'];" in scrub_code)
+    check("yt_ad_scrub.js (1.0.9): initialPruned 계측 · __mybYtAdScrubInfo 에 scrubMode proactive-request+no_ads · reqPatched · reqErrors · initialPruned · adSkipCount · adNow",
+          "stats.initialPruned += pruneInitial(cur, 0);" in scrub_code
+          and "stats.initialPruned += pruneInitial(v, 0);" in scrub_code
+          and "scrubMode: SCRUB_MODE," in scrub_code
+          and "reqPatched: stats.reqPatched, reqErrors: stats.reqErrors, initialPruned: stats.initialPruned," in scrub_code
+          and "adSkipCount: stats.skips," in scrub_code
+          and "timer: !!adTimer, adNow: adActive()," in scrub_code)
+
+    # ---- ④ 스킵은 최후 안전망 (1.0.8 DOM 로직 그대로) · ⑤ YtAdBlock ad.js 원본 통과
+    check("yt_ad_scrub.js (1.0.9): 스킵 안전망 유지 — .ad-showing/.ad-interrupting/overlay · d-0.1 · 16배속 · 스킵 클릭 · 100ms",
+          "var AD_ACTIVE_SEL = '.ad-showing, .ad-interrupting';" in scrub
+          and "var target = Math.max(0, d - 0.1);" in scrub
+          and "var AD_RATE = 16;" in scrub and "var POLL_MS = 100;" in scrub
+          and "if (!adTimer) adTimer = setInterval(evaluate, POLL_MS);" in scrub
+          and "el.click();" in scrub)
+    check("YtAdBlock (1.0.9): ad.js 는 원본 통과(REASON_AD_SCRIPT_PASS) 그대로 · 서로게이트·광고 경로 차단 그대로",
+          'REASON_AD_SCRIPT_PASS = "통과 · 유튜브 ad.js 원본";' in yt
+          and "static boolean isPlayerAdScript(String url)" in yt
+          and 'AD_STATUS_JS = "window.google_ad_status = 1;\\n"' in yt
+          and 'PAGEAD_ID_JSON = "{}"' in yt
+          and "||youtube.com/api/stats/ads" in yt and "||youtube.com/measurement/follow_on/" in yt)
+    body = method_body(bw, "shouldInterceptRequest") or ""
+    check("shouldInterceptRequest (1.0.9): view. 0건 · ad.js 통과 이유만 남기고 막지 않음 · 빈 메뉴 토글 유지",
+          re.search(r"\bview\s*\.", re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", body, flags=re.S))) is None
+          and "YtAdBlock.REASON_AD_SCRIPT_PASS" in body
+          and "M_YT_AD_NOTICE" in menu and "M_YT_AD_LIMIT" in menu)
+    check("AdDebugExport 가 __mybYtAdScrubInfo 를 그대로 직렬화 (out.ytAd · reqPatched·initialPruned 까지)",
+          "out.ytAd=window.__mybYtAdScrubInfo();" in exp and "JSON.stringify(out,null,1)" in exp)
+
+    # ---- 웹 테스트
+    check("웹 테스트 1.0.9 — params eAFgAQ·appInstallData 삭제·lactMilliseconds 보존·쇼츠 미수정·no_ads 키 치환·adBreak 보존·ytInitialPlayerResponse 정리·스킵 안전망·fail-safe",
+          "test_yt_ad_scrub_request" in web and 'j.get("params") == "eAFgAQ"' in web
+          and 'j["contentPlaybackContext"]["lactMilliseconds"] == "123456"' in web
+          and "appInstallData" in web and "쇼츠 URL(/shorts/SHORTSVID01)" in web
+          and "_scrub_expected" in web and '"no_ads_slots"' in web
+          and "adBreakHeartbeatParams" in web and "adBreakParams" in web
+          and "ytInitialPlayerResponse 초기 객체" in web
+          and "fail-safe" in web and "TextEncoder.prototype.encode 훅" in web and "gzip 요청" in web
+          and "test_yt_ad_scrub_dom" in web)
+    check("정적 검사 check_yt_adblock_109 등록", "core.check_yt_adblock_109()" in statics)
+
+    # ---- 버전·문서
+    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
+          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("README·VERSIONS·MAP·features·sites 에 1.0.9 설명",
+          "1.0.9" in readme and "| **1.0.9** |" in docs_v and "1.0.9" in docs_map
+          and "1.0.9" in feat and "1.0.9" in site and "eAFgAQ" in readme and "no_ads" in docs_v)

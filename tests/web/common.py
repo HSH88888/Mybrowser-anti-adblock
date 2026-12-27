@@ -58,10 +58,11 @@ def check(name, ok, detail=""):
     log(("  PASS " if ok else "  FAIL ") + name + ("" if ok else "  → " + str(detail)))
 
 
-async def new_page(browser, pages, headers=None):
+async def new_page(browser, pages, headers=None, sent=None):
     """pages: {경로 접두어: html}. 모든 주소를 가짜로 응답한다.
 
     headers: 흉내 페이지 응답에 붙일 헤더 (예: 유튜브의 `require-trusted-types-for 'script'` CSP — 2.0.28).
+    sent: 리스트를 넘기면 페이지가 실제로 보낸 요청마다 {url, method, body(bytes|None), post_data(str|None)}를 쌓는다 (1.0.9 요청 본문 확인용).
     """
     ctx = await browser.new_context(viewport={"width": 400, "height": 700}, has_touch=True, is_mobile=True)
     page = await ctx.new_page()
@@ -69,6 +70,16 @@ async def new_page(browser, pages, headers=None):
 
     async def handle(route):
         url = route.request.url
+        if sent is not None:
+            try:
+                body = route.request.post_data_buffer
+            except Exception:
+                body = None
+            try:
+                pd = route.request.post_data
+            except Exception:
+                pd = None
+            sent.append({"url": url, "method": route.request.method, "body": body, "post_data": pd})
         if url.endswith(".webm"):
             await route.fulfill(body=VIDEO, content_type="video/webm")
             return

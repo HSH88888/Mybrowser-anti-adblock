@@ -1,6 +1,8 @@
 """웹페이지 스크립트 테스트 — 유튜브 (쇼츠 자동 넘김·화질·재생 속도·이어보기·영상 위 버튼 줄·광고 자동 새로고침).
 진입점: python3 tests/run_tests.py youtube"""
 import asyncio
+import base64
+import gzip
 import json
 import re
 import time
@@ -1874,10 +1876,11 @@ async def test_ext_yt_lr_240(browser):
     await ctx.close()
 
 
-# ------------------------------------------------------------------ 유튜브 광고 스크럽 + 즉시 넘기기 (yt_ad_scrub.js, 1.0.3)
+# ------------------------------------------------------------------ 유튜브 광고 스크럽 + 즉시 넘기기 (yt_ad_scrub.js, 1.0.9)
 
 # 유튜브 흉내: 가짜 video(duration·currentTime·playbackRate 제어) + 광고 클래스/덮개/건너뛰기·닫기 단추.
-# 앱처럼 유튜브 페이지에 yt_ad_scrub.js 를 넣는다 (1.0.8 · 2안 — 응답은 건드리지 않고 즉시 넘기기만).
+# 앱처럼 유튜브 페이지에 yt_ad_scrub.js 를 넣는다 (1.0.9 — 요청 params eAFgAQ + 응답 no_ads 키 이름 치환 +
+# ytInitialPlayerResponse 정리 + 스킵은 최후 안전망).
 YT_SCRUB_HEAD = """<!doctype html><html><head><meta name=viewport content="width=device-width"><style>
 body{margin:0}#movie_player{position:relative;width:360px;height:200px;background:#000}
 #movie_player video{width:360px;height:200px}
@@ -1945,56 +1948,308 @@ SCRUB_WATCH_JSON = json.dumps({
 SCRUB_NEXT_JSON = json.dumps({"contents": {"x": 1}, "adSlots": [{"keep": 1}]}, ensure_ascii=False)
 
 
+
+# 1.0.9 요청 본문 — m.youtube.com 일반 영상(player) · www.youtube.com 모양(playbackContext 안쪽) · get_watch 모양
+REQ_PLAYER_BODY = {
+    "context": {"client": {"clientName": "WEB", "clientVersion": "2.20261227.00.00", "hl": "ko", "gl": "KR",
+                           "configInfo": {"appInstallData": "CJqH-APPINSTALLDATA", "otherCfg": 1}}},
+    "videoId": "TESTVID1234",
+    "contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS", "lactMilliseconds": "123456",
+                               "signatureTimestamp": 20073},
+    "contentCheckOk": True,
+}
+REQ_PLAYER_TEXT = json.dumps(REQ_PLAYER_BODY, ensure_ascii=False)
+REQ_WEB_PLAYER_BODY = {
+    "context": {"client": {"clientName": "WEB", "clientVersion": "2.20261227.00.00",
+                           "configInfo": {"appInstallData": "WEB-APPINSTALLDATA"}}},
+    "videoId": "WEBVID1234",
+    "playbackContext": {"contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS",
+                                                    "lactMilliseconds": "77777"}},
+    "contentCheckOk": True, "racyCheckOk": True,
+}
+REQ_WEB_PLAYER_TEXT = json.dumps(REQ_WEB_PLAYER_BODY, ensure_ascii=False)
+REQ_WATCH_BODY = {
+    "context": {"client": {"clientName": "WEB", "clientVersion": "2.20261227.00.00",
+                           "configInfo": {"appInstallData": "WATCH-APPINSTALLDATA"}}},
+    "playerRequest": {
+        "videoId": "NEXTVID1234",
+        "contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS", "lactMilliseconds": "98765"},
+        "params": "OLD_PLAYER_PARAMS",
+    },
+    "playbackContext": {"contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS",
+                                                    "lactMilliseconds": "55555"}},
+}
+REQ_WATCH_TEXT = json.dumps(REQ_WATCH_BODY, ensure_ascii=False)
+REQ_SHORTS_TEXT = json.dumps(dict(REQ_PLAYER_BODY, videoId="SHORTSVID01"), ensure_ascii=False)
+REQ_SHORTS_FLAG_TEXT = json.dumps(dict(REQ_PLAYER_BODY, isShorts=True), ensure_ascii=False)
+REQ_OTHER_VID_TEXT = json.dumps(dict(REQ_PLAYER_BODY, videoId="NEXTNORMAL99"), ensure_ascii=False)
+
+
+def _sent_json(s):
+    raw = s.get("body") if s else None
+    if raw:
+        return json.loads(raw.decode("utf-8"))
+    return json.loads((s or {}).get("post_data") or "{}")
+
+
+def _last(sent, frag):
+    for s in reversed(sent):
+        if frag in s["url"]:
+            return s
+    return None
+
+
+def _scrub_expected(s):
+    return (s.replace('"adPlacements":', '"no_ads":')
+             .replace('"adSlots":', '"no_ads_slots":')
+             .replace('"playerAds":', '"no_ads_player":'))
+
+
+async def test_yt_ad_scrub_request(browser):
+    log("유튜브 요청 레벨 광고 미배정 — params eAFgAQ · appInstallData 삭제 · lactMilliseconds 보존 · 쇼츠 제외 (yt_ad_scrub.js · 1.0.9)")
+    sent = []
+    pages = {"/youtubei/v1/player": SCRUB_PLAYER_JSON, "/youtubei/v1/get_watch": SCRUB_WATCH_JSON,
+             "/youtubei/v1/next": SCRUB_NEXT_JSON, "youtube.com": YT_SCRUB_PAGE}
+    ctx, page = await new_page(browser, pages, sent=sent)
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    await page.goto("https://m.youtube.com/watch?v=TESTVID1234")
+    await page.wait_for_timeout(100)
+    info0 = await page.evaluate("__mybYtAdScrubInfo()")
+    check("스크립트 활성 · scrubMode proactive-request+no_ads · reqPatched 0 · reqErrors 0 · initialPruned 0 (1.0.9)",
+          info0["active"] and info0["host"] == "m.youtube.com" and info0["scrubMode"] == "proactive-request+no_ads"
+          and info0["reqPatched"] == 0 and info0["reqErrors"] == 0 and info0["initialPruned"] == 0
+          and info0["scrubbed"] == 0 and info0["fields"] == 0, info0)
+
+    # ① fetch 문자열 본문 — 최상위 contentPlaybackContext
+    mark = len(sent)
+    await page.evaluate("""(body) => fetch('/youtubei/v1/player?prettyPrint=false', { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: body }).then(r => r.text())""", REQ_PLAYER_TEXT)
+    j = _sent_json(_last(sent[mark:], "/youtubei/v1/player"))
+    check("fetch 문자열 본문: body.params = eAFgAQ · appInstallData 삭제 · 나머지 그대로 (lactMilliseconds 123456)",
+          j.get("params") == "eAFgAQ"
+          and "appInstallData" not in j["context"]["client"]["configInfo"]
+          and j["context"]["client"]["configInfo"].get("otherCfg") == 1
+          and j["contentPlaybackContext"]["lactMilliseconds"] == "123456"
+          and j["contentPlaybackContext"]["html5Preference"] == "HTML5_PREF_WANTS"
+          and j["contentPlaybackContext"]["signatureTimestamp"] == 20073
+          and j["videoId"] == "TESTVID1234" and j["contentCheckOk"] is True, j)
+    info1 = await page.evaluate("__mybYtAdScrubInfo()")
+    check("reqPatched 1 (요청 하나만 셈) · reqErrors 0", info1["reqPatched"] == 1 and info1["reqErrors"] == 0, info1)
+
+    # ② www.youtube.com 모양 — playbackContext.contentPlaybackContext
+    await page.evaluate("""(body) => fetch('/youtubei/v1/player?web=1', { method: 'POST', body: body }).then(r => r.text())""",
+                        REQ_WEB_PLAYER_TEXT)
+    j = _sent_json(_last(sent, "web=1"))
+    check("playbackContext 쪽: body.params·body.playbackContext.params = eAFgAQ · 기존 필드와 lactMilliseconds 77777 그대로",
+          j.get("params") == "eAFgAQ" and j["playbackContext"].get("params") == "eAFgAQ"
+          and j["playbackContext"]["contentPlaybackContext"]["lactMilliseconds"] == "77777"
+          and j["playbackContext"]["contentPlaybackContext"]["html5Preference"] == "HTML5_PREF_WANTS"
+          and "appInstallData" not in j["context"]["client"]["configInfo"]
+          and j["videoId"] == "WEBVID1234", j)
+
+    # ③ get_watch — body.playerRequest.params
+    await page.evaluate("""(body) => fetch('/youtubei/v1/get_watch?prettyPrint=false', { method: 'POST', body: body }).then(r => r.text())""",
+                        REQ_WATCH_TEXT)
+    j = _sent_json(_last(sent, "/youtubei/v1/get_watch"))
+    check("get_watch: body.params·body.playerRequest.params·playbackContext.params = eAFgAQ · lactMilliseconds 98765/55555 보존 · appInstallData 삭제",
+          j.get("params") == "eAFgAQ" and j["playerRequest"].get("params") == "eAFgAQ"
+          and j["playerRequest"]["contentPlaybackContext"]["lactMilliseconds"] == "98765"
+          and j["playbackContext"].get("params") == "eAFgAQ"
+          and j["playbackContext"]["contentPlaybackContext"]["lactMilliseconds"] == "55555"
+          and "appInstallData" not in j["context"]["client"]["configInfo"]
+          and j["playerRequest"]["videoId"] == "NEXTVID1234", j)
+
+    # ④ Uint8Array (TextEncoder 를 안 거치고 base64 로 만든 바이트)
+    b64 = base64.b64encode(REQ_PLAYER_TEXT.encode("utf-8")).decode("ascii")
+    await page.evaluate("""async (b64) => {
+        const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        await fetch('/youtubei/v1/player?kind=u8', { method: 'POST', body: u8 }).then(r => r.text());
+    }""", b64)
+    j = _sent_json(_last(sent, "kind=u8"))
+    check("Uint8Array 본문(fetch): params eAFgAQ · appInstallData 삭제 · lactMilliseconds 123456 보존",
+          j.get("params") == "eAFgAQ" and "appInstallData" not in j["context"]["client"]["configInfo"]
+          and j["contentPlaybackContext"]["lactMilliseconds"] == "123456", j)
+
+    # ⑤ ArrayBuffer
+    await page.evaluate("""async (b64) => {
+        const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        await fetch('/youtubei/v1/player?kind=ab', { method: 'POST', body: u8.buffer }).then(r => r.text());
+    }""", b64)
+    j = _sent_json(_last(sent, "kind=ab"))
+    check("ArrayBuffer 본문(fetch): params eAFgAQ · appInstallData 삭제",
+          j.get("params") == "eAFgAQ" and "appInstallData" not in j["context"]["client"]["configInfo"], j)
+
+    # ⑥ new Request(url, {body})
+    await page.evaluate("""async (body) => {
+        const req = new Request('/youtubei/v1/player?kind=request', { method: 'POST', body: body });
+        await fetch(req).then(r => r.text());
+    }""", REQ_PLAYER_TEXT)
+    j = _sent_json(_last(sent, "kind=request"))
+    check("new Request(url, {body}): params eAFgAQ · appInstallData 삭제",
+          j.get("params") == "eAFgAQ" and "appInstallData" not in j["context"]["client"]["configInfo"], j)
+
+    # ⑦ XHR.send 문자열 본문
+    xh = await page.evaluate("""(body) => new Promise(resolve => {
+        const x = new XMLHttpRequest(); x.open('POST', '/youtubei/v1/get_watch?kind=xhr');
+        x.onload = () => resolve({ status: x.status });
+        x.onerror = () => resolve({ err: 1 }); x.send(body);
+    })""", REQ_WATCH_TEXT)
+    j = _sent_json(_last(sent, "kind=xhr"))
+    check("XHR.send 본문: body.params·playerRequest.params eAFgAQ · appInstallData 삭제 · lactMilliseconds 98765 보존",
+          xh.get("status") == 200 and j.get("params") == "eAFgAQ"
+          and j["playerRequest"].get("params") == "eAFgAQ"
+          and j["playerRequest"]["contentPlaybackContext"]["lactMilliseconds"] == "98765"
+          and "appInstallData" not in j["context"]["client"]["configInfo"], (xh, j))
+
+    # ⑧ TextEncoder 훅 — encode 순간에 고쳐진다
+    enc = await page.evaluate("""(body) => {
+        const u8 = new TextEncoder().encode(body);
+        const j = JSON.parse(new TextDecoder('utf-8').decode(u8));
+        return { params: j.params, inst: ('appInstallData' in j.context.client.configInfo),
+                 lact: j.contentPlaybackContext.lactMilliseconds };
+    }""", REQ_PLAYER_TEXT)
+    check("TextEncoder.prototype.encode 훅: encode 한 바이트가 이미 params eAFgAQ · appInstallData 없음 · lactMilliseconds 보존",
+          enc["params"] == "eAFgAQ" and enc["inst"] is False and enc["lact"] == "123456", enc)
+
+    # ⑨ gzip 요청 — TextEncoder 훅이 먼저 고친 글을 gzip 으로 보내도 fetch 는 그대로 통과
+    gz = await page.evaluate("""async (body) => {
+        const enc = new TextEncoder().encode(body);
+        const st = new Blob([enc]).stream().pipeThrough(new CompressionStream('gzip'));
+        const gzb = new Uint8Array(await new Response(st).arrayBuffer());
+        await fetch('/youtubei/v1/player?kind=gzip', { method: 'POST', body: gzb }).then(r => r.text());
+        return gzb.length;
+    }""", REQ_PLAYER_TEXT)
+    sg = _last(sent, "kind=gzip")
+    jg = json.loads(gzip.decompress(sg["body"]).decode("utf-8")) if sg and sg.get("body") else {}
+    check("gzip 요청: 서버가 받은 압축 해제 본문에 params eAFgAQ · appInstallData 삭제 · lactMilliseconds 보존",
+          isinstance(gz, int) and gz > 0 and jg.get("params") == "eAFgAQ"
+          and "appInstallData" not in jg.get("context", {}).get("client", {}).get("configInfo", {})
+          and jg.get("contentPlaybackContext", {}).get("lactMilliseconds") == "123456", (gz, jg))
+
+    # ⑩ 대상 아닌 요청(/youtubei/v1/next)은 본문 그대로
+    await page.evaluate("""(body) => fetch('/youtubei/v1/next?prettyPrint=false', { method: 'POST', body: body }).then(r => r.text())""",
+                        REQ_PLAYER_TEXT)
+    j = _sent_json(_last(sent, "/youtubei/v1/next"))
+    check("대상 아닌 /youtubei/v1/next 본문은 그대로 (params 없음 · appInstallData 유지)",
+          "params" not in j and "appInstallData" in j["context"]["client"]["configInfo"], j)
+
+    # ⑪ 내용이 없는 본문 '{}' 와 깨진 JSON — 원본 그대로 (fail-safe)
+    await page.evaluate("""async () => {
+        await fetch('/youtubei/v1/player?kind=empty', { method: 'POST', body: '{}' }).then(r => r.text());
+        await fetch('/youtubei/v1/player?kind=bad', { method: 'POST', body: '{"contentPlaybackContext": broken' }).then(r => r.text());
+    }""")
+    j_empty = _sent_json(_last(sent, "kind=empty"))
+    s_bad = _last(sent, "kind=bad")
+    bad_txt = (s_bad.get("post_data") or (s_bad.get("body") or b"").decode("utf-8", "replace")) if s_bad else None
+    check("contentPlaybackContext 없는 본문('{}')과 깨진 JSON 은 원본 그대로 통과 (fail-safe)",
+          j_empty == {} and bad_txt == '{"contentPlaybackContext": broken', (j_empty, bad_txt))
+    info2 = await page.evaluate("__mybYtAdScrubInfo()")
+    check("깨진 JSON 은 reqErrors 로 세고 예외 없이 통과 (reqErrors 1 · 스크립트 오류 0건)",
+          info2["reqErrors"] == 1 and not errs, (info2, errs))
+    check("reqPatched 9 — 바꾼 요청만 셈 (문자열 2 · get_watch 1 · u8 1 · ab 1 · Request 1 · XHR 1 · TextEncoder 1 · gzip 1 · 실패/중복 0)",
+          info2["reqPatched"] == 9, info2)
+    await ctx.close()
+
+    # ---- 쇼츠 제외
+    sent2 = []
+    ctx2, page2 = await new_page(browser, {"/youtubei/v1/player": SCRUB_PLAYER_JSON, "youtube.com": YT_SCRUB_PAGE}, sent=sent2)
+    errs2 = []
+    page2.on("pageerror", lambda e: errs2.append(str(e)))
+    await page2.goto("https://m.youtube.com/shorts/SHORTSVID01")
+    await page2.wait_for_timeout(100)
+    await page2.evaluate("""async (body) => {
+        await fetch('/youtubei/v1/player?kind=shortsown', { method: 'POST', body: body }).then(r => r.text());
+    }""", REQ_SHORTS_TEXT)
+    await page2.evaluate("""async (body) => {
+        await fetch('/youtubei/v1/player?kind=shortsnext', { method: 'POST', body: body }).then(r => r.text());
+    }""", REQ_OTHER_VID_TEXT)
+    j = _sent_json(_last(sent2, "kind=shortsown"))
+    jn = _sent_json(_last(sent2, "kind=shortsnext"))
+    check("쇼츠 URL(/shorts/SHORTSVID01) + 같은 videoId 요청은 수정하지 않는다 (params 없음 · appInstallData 유지)",
+          "params" not in j and "appInstallData" in j["context"]["client"]["configInfo"], j)
+    check("쇼츠 페이지라도 다른 videoId(일반 영상) 요청은 수정한다 (params eAFgAQ)",
+          jn.get("params") == "eAFgAQ" and "appInstallData" not in jn["context"]["client"]["configInfo"], jn)
+    i2 = await page2.evaluate("__mybYtAdScrubInfo()")
+    check("쇼츠 페이지: reqPatched 1 (쇼츠 요청은 안 셈) · 스크립트 오류 0건", i2["reqPatched"] == 1 and not errs2, (i2, errs2))
+    await ctx2.close()
+
+    # ---- 일반 watch 페이지라도 isShorts:true 본문은 안 건드림
+    sent3 = []
+    ctx3, page3 = await new_page(browser, {"/youtubei/v1/player": SCRUB_PLAYER_JSON, "youtube.com": YT_SCRUB_PAGE}, sent=sent3)
+    await page3.goto("https://m.youtube.com/watch?v=TESTVID1234")
+    await page3.wait_for_timeout(100)
+    await page3.evaluate("""async (body) => {
+        await fetch('/youtubei/v1/player?kind=flag', { method: 'POST', body: body }).then(r => r.text());
+    }""", REQ_SHORTS_FLAG_TEXT)
+    j = _sent_json(_last(sent3, "kind=flag"))
+    check("일반 watch 페이지라도 isShorts:true 본문은 수정하지 않는다",
+          "params" not in j and "appInstallData" in j["context"]["client"]["configInfo"], j)
+    await ctx3.close()
+
+
 async def test_yt_ad_scrub_data(browser):
-    log("유튜브 광고 응답 무변조(2안) — fetch·XMLHttpRequest 그대로 통과 + 지연 계측 (yt_ad_scrub.js · 1.0.8)")
+    log("유튜브 응답 no_ads 키 이름 치환 + ytInitialPlayerResponse 정리 + 지연 계측 (yt_ad_scrub.js · 1.0.9)")
     pages = {"/youtubei/v1/player": SCRUB_PLAYER_JSON, "/youtubei/v1/get_watch": SCRUB_WATCH_JSON,
              "/youtubei/v1/next": SCRUB_NEXT_JSON, "youtube.com": YT_SCRUB_PAGE}
     ctx, page = await new_page(browser, pages)
     errs = []
     page.on("pageerror", lambda e: errs.append(str(e)))
     await page.goto("https://m.youtube.com/watch?v=TESTVID1234")
+    await page.wait_for_timeout(100)
     info0 = await page.evaluate("__mybYtAdScrubInfo()")
-    check("스크립트가 유튜브에서 활성 · scrubMode skip-only · scrubbed 0 · fields 0 (1.0.8)",
-          info0["active"] and info0["host"] == "m.youtube.com" and info0["scrubMode"] == "skip-only"
-          and info0["scrubbed"] == 0 and info0["fields"] == 0 and info0["fetch"] == 0, info0)
+    check("스크립트 활성 · scrubMode proactive-request+no_ads · scrubbed/fields/initialPruned 0 (1.0.9)",
+          info0["active"] and info0["host"] == "m.youtube.com" and info0["scrubMode"] == "proactive-request+no_ads"
+          and info0["scrubbed"] == 0 and info0["fields"] == 0 and info0["initialPruned"] == 0, info0)
 
     r = await page.evaluate("""async () => {
       const res = await fetch('/youtubei/v1/player?prettyPrint=false', {method: 'POST', body: '{}'});
       const text = await res.text();
       const j = JSON.parse(text);
       return { status: res.status, ok: res.ok, url: res.url, text: text,
-        adP: j.adPlacements.length, playerAds: j.playerAds.length, adSlots: j.adSlots.length,
+        adP: j.adPlacements, pa: j.playerAds, sl: j.adSlots,
+        no_ads: j.no_ads, no_ads_player: j.no_ads_player, no_ads_slots: j.no_ads_slots,
         hb: j.adBreakHeartbeatParams, bp: j.adBreakParams,
-        title: j.videoDetails && j.videoDetails.title, hasStreaming: !!j.streamingData };
+        title: j.videoDetails && j.videoDetails.title, hasStreaming: !!j.streamingData,
+        cl: res.headers.get('content-length'), ce: res.headers.get('content-encoding'),
+        te: res.headers.get('transfer-encoding') };
     }""")
-    check("fetch /youtubei/v1/player (1.0.8): 응답 본문이 원본 그대로 (adPlacements·playerAds·adSlots·adBreak* 유지) · 200 OK",
-          r["status"] == 200 and r["ok"] and r["text"] == SCRUB_PLAYER_JSON
-          and r["adP"] == 1 and r["playerAds"] == 1 and r["adSlots"] == 1
+    check("fetch /youtubei/v1/player (1.0.9): adPlacements·playerAds·adSlots 키가 no_ads·no_ads_player·no_ads_slots 로 바뀜",
+          r["status"] == 200 and r["ok"] and r["adP"] is None and r["pa"] is None and r["sl"] is None
+          and r["no_ads"] == [{"adPlacementRenderer": {}}]
+          and r["no_ads_player"] == [{"playerLegacyDesktopWatchAdsRenderer": {}}]
+          and r["no_ads_slots"] == [{"adSlotRenderer": {}}], r)
+    check("응답 글: 광고 키 이름만 바뀌고 내용 그대로 (adBreakHeartbeatParams SECRET · adBreakParams {x:1} · title · streamingData)",
+          r["text"] == _scrub_expected(SCRUB_PLAYER_JSON)
           and r["hb"] == "SECRET" and r["bp"] == {"x": 1}
           and r["title"] == "테스트 영상" and r["hasStreaming"]
           and r["url"] == "https://m.youtube.com/youtubei/v1/player?prettyPrint=false", r)
+    check("새 Response 는 content-length·content-encoding·transfer-encoding 헤더를 지운다",
+          r["cl"] is None and r["ce"] is None and r["te"] is None, r)
 
     g = await page.evaluate("""async () => {
       const res = await fetch('https://m.youtube.com/youtubei/v1/get_watch?prettyPrint=false');
       const text = await res.text();
       const j = JSON.parse(text); const pr = j.playerResponse || {}; const wn = j.watchNextResponse || {};
       return { text: text, status: res.status,
-        prAd: pr.adPlacements && pr.adPlacements.length, prPl: pr.playerAds && pr.playerAds.length,
-        prBp: pr.adBreakParams, wnSlots: wn.adSlots && wn.adSlots.length,
-        title: pr.videoDetails && pr.videoDetails.title,
-        id: pr.videoDetails && pr.videoDetails.videoId, nextOk: wn.contents && wn.contents.x };
+        prAd: pr.adPlacements, prNo: pr.no_ads, prPlNo: pr.no_ads_player,
+        prBp: pr.adBreakParams, wnSlots: wn.adSlots, wnNo: wn.no_ads_slots,
+        title: pr.videoDetails && pr.videoDetails.title, id: pr.videoDetails && pr.videoDetails.videoId,
+        nextOk: wn.contents && wn.contents.x };
     }""")
-    check("fetch /get_watch (1.0.8): 중첩 playerResponse·watchNextResponse 까지 원본 그대로 · 광고 칸 그대로",
-          g["status"] == 200 and g["text"] == SCRUB_WATCH_JSON
-          and g["prAd"] == 1 and g["prPl"] == 1 and g["prBp"] == {"x": 1}
-          and g["wnSlots"] == 1 and g["title"] == "다음 영상" and g["id"] == "NEXTVID1234"
-          and g["nextOk"] == 1, g)
+    check("fetch /get_watch (1.0.9): 중첩 playerResponse·watchNextResponse 까지 키 이름 치환 · adBreakParams 보존",
+          g["status"] == 200 and g["text"] == _scrub_expected(SCRUB_WATCH_JSON)
+          and g["prAd"] is None and g["prNo"] == [{"a": 1}] and g["prPlNo"] == [{"b": 2}]
+          and g["prBp"] == {"x": 1} and g["wnSlots"] is None and g["wnNo"] == [{"c": 3}]
+          and g["title"] == "다음 영상" and g["id"] == "NEXTVID1234" and g["nextOk"] == 1, g)
 
     n = await page.evaluate("""async () => {
       const res = await fetch('/youtubei/v1/next?prettyPrint=false'); const j = await res.json();
       return Array.isArray(j.adSlots) ? j.adSlots.length : -1;
     }""")
-    check("fetch /youtubei/v1/next (대상 아님): 그대로 통과", n == 1, n)
+    check("fetch /youtubei/v1/next (대상 아님): 그대로 통과 (치환 안 함)", n == 1, n)
 
     x = await page.evaluate("""() => new Promise(resolve => {
       const x = new XMLHttpRequest();
@@ -2002,32 +2257,46 @@ async def test_yt_ad_scrub_data(browser):
       x.onload = () => {
         let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
         resolve({ status: x.status, text: x.responseText, title: j.videoDetails && j.videoDetails.title,
-          adP: Array.isArray(j.adPlacements) && j.adPlacements.length,
-          pl: Array.isArray(j.playerAds) && j.playerAds.length,
-          sl: Array.isArray(j.adSlots) && j.adSlots.length,
+          adP: j.adPlacements, no: j.no_ads, pl: j.no_ads_player, sl: j.no_ads_slots,
           hasHb: j.adBreakHeartbeatParams === 'SECRET' });
       };
       x.onerror = () => resolve({ err: 'xhr error' });
       x.send();
     })""")
-    check("XHR responseText (1.0.8): 응답 글을 바꾸지 않는다 (원본 그대로 · 광고 칸·adBreak* 유지)",
-          x.get("status") == 200 and x.get("text") == SCRUB_PLAYER_JSON
-          and x.get("adP") == 1 and x.get("pl") == 1 and x.get("sl") == 1
-          and x.get("hasHb") is True and x.get("title") == "테스트 영상", x)
+    check("XHR responseText (1.0.9): 키 이름만 no_ads 로 바뀐 글 · adBreak* 보존",
+          x.get("status") == 200 and x.get("text") == _scrub_expected(SCRUB_PLAYER_JSON)
+          and x.get("adP") is None and x.get("no") == [{"adPlacementRenderer": {}}]
+          and x.get("pl") == [{"playerLegacyDesktopWatchAdsRenderer": {}}]
+          and x.get("sl") == [{"adSlotRenderer": {}}] and x.get("hasHb") is True
+          and x.get("title") == "테스트 영상", x)
 
     xj = await page.evaluate("""() => new Promise(resolve => {
       const x = new XMLHttpRequest(); x.open('GET', '/youtubei/v1/get_watch?xhr=json'); x.responseType = 'json';
       x.onload = () => {
         const r = x.response || {}; const pr = r.playerResponse || {};
-        resolve({ prAd: pr.adPlacements && pr.adPlacements.length, prPl: pr.playerAds && pr.playerAds.length,
+        resolve({ prAd: pr.adPlacements, prNo: pr.no_ads, prPlNo: pr.no_ads_player,
           prBp: pr.adBreakParams, title: pr.videoDetails && pr.videoDetails.title,
-          wnSlots: r.watchNextResponse && r.watchNextResponse.adSlots && r.watchNextResponse.adSlots.length });
+          wnSlots: r.watchNextResponse && r.watchNextResponse.adSlots,
+          wnNo: r.watchNextResponse && r.watchNextResponse.no_ads_slots });
       };
       x.onerror = () => resolve({ err: 'xhr error' }); x.send();
     })""")
-    check("XHR responseType=json (1.0.8): 응답 객체도 원본 그대로 (광고 칸 유지)",
-          xj.get("prAd") == 1 and xj.get("prPl") == 1 and xj.get("prBp") == {"x": 1}
-          and xj.get("wnSlots") == 1 and xj.get("title") == "다음 영상", xj)
+    check("XHR responseType=json (1.0.9): 객체에서도 키 이름만 옮김 · adBreakParams 보존",
+          xj.get("prAd") is None and xj.get("prNo") == [{"a": 1}] and xj.get("prPlNo") == [{"b": 2}]
+          and xj.get("prBp") == {"x": 1} and xj.get("title") == "다음 영상"
+          and xj.get("wnSlots") is None and xj.get("wnNo") == [{"c": 3}], xj)
+
+    # 비-JSON 응답은 원본 그대로 (fail-safe)
+    ctx_h, page_h = await new_page(browser, {"/youtubei/v1/player?html=1": "<html>not json adPlacements? no</html>",
+                                              "/youtubei/v1/player": SCRUB_PLAYER_JSON, "youtube.com": YT_SCRUB_PAGE})
+    await page_h.goto("https://m.youtube.com/watch?v=HTMLVID1")
+    html = await page_h.evaluate("""async () => {
+      const t = await (await fetch('/youtubei/v1/player?html=1')).text();
+      return { t: t, info: __mybYtAdScrubInfo() };
+    }""")
+    check("비-JSON 응답은 원본 그대로 통과 (오류 없음 · scrubbed 0)",
+          html["t"] == "<html>not json adPlacements? no</html>" and html["info"]["scrubbed"] == 0, html)
+    await ctx_h.close()
 
     before = await page.evaluate("__mybYtAdScrubInfo()")
     await page.evaluate(js("yt_ad_scrub.js"))
@@ -2038,27 +2307,30 @@ async def test_yt_ad_scrub_data(browser):
     after = dbl["info"]
     check("두 번 넣어도 한 번만 돎 (가드 __mybYtAdScrub · fetch 한 번만 셈)",
           after["fetch"] - before["fetch"] == 1 and dbl["fetch"] == 1, (before, after, dbl["fetch"]))
-    check("스크럽을 하지 않는다: scrubbed 0 · fields 0 · scrubMode skip-only · fetch 3 · xhr 2",
-          after["scrubbed"] == 0 and after["fields"] == 0 and after["scrubMode"] == "skip-only"
+    check("키 이름 치환 카운터: scrubbed 5 · fields 15 · scrubMode proactive-request+no_ads · fetch 3 · xhr 2",
+          after["scrubbed"] == 5 and after["fields"] == 15
+          and after["scrubMode"] == "proactive-request+no_ads"
           and after["fetch"] == 3 and after["xhr"] == 2, after)
     tm = await page.evaluate("__mybYtAdScrubInfo().timings")
-    check("지연 계측 timings (1.0.6 → 1.0.8): fetch 성공마다 kind·at·wall·netMs·textMs·scrubMs·bytes·fields",
+    check("지연 계측 timings (1.0.9): fetch 성공마다 kind·at·wall·netMs·textMs·scrubMs·bytes·fields",
           len(tm) == 3 and all(set(("kind", "at", "wall", "netMs", "textMs", "scrubMs", "bytes", "fields")) <= set(x)
                                for x in tm)
           and [x["kind"] for x in tm] == ["player", "get_watch", "player"]
+          and [x["fields"] for x in tm] == [3, 3, 3]
           and all(x["netMs"] >= 0 and isinstance(x["netMs"], int) for x in tm)
           and isinstance(tm[0]["at"], int) and tm[0]["at"] >= 0 and tm[0]["wall"] > 1500000000000, tm)
-    check("1.0.8 본문을 읽지 않는다: textMs -1 · scrubMs -1 · bytes 0 · fields 0",
-          all(x["textMs"] == -1 and x["scrubMs"] == -1 and x["bytes"] == 0 and x["fields"] == 0 for x in tm), tm)
+    check("1.0.9 본문을 다시 읽어 치환: textMs >= 0 · scrubMs >= 0 · bytes > 0 · fields 3/3/3",
+          all(x["textMs"] >= 0 and x["scrubMs"] >= 0 and x["bytes"] > 0 for x in tm)
+          and tm[0]["fields"] == 3 and tm[1]["fields"] == 3 and tm[2]["fields"] == 3, tm)
     capinfo = await page.evaluate("""async () => {
       for (let i = 0; i < 25; i++) await fetch('/youtubei/v1/player?cap=' + i);
       const info = __mybYtAdScrubInfo(); const t = info.timings;
       return { n: t.length, kinds: t.map(x => x.kind), fields: t[t.length - 1].fields,
                scrubbed: info.scrubbed, fieldsTotal: info.fields };
     }""")
-    check("지연 계측 timings: 링 버퍼는 최근 20건만 남김 · 그 뒤에도 scrubbed 0",
+    check("지연 계측 timings: 링 버퍼는 최근 20건만 남김 · 치환된 응답은 fields 3 (누적 scrubbed 30 · fields 90)",
           capinfo["n"] == 20 and all(k == "player" for k in capinfo["kinds"])
-          and capinfo["fields"] == 0 and capinfo["scrubbed"] == 0 and capinfo["fieldsTotal"] == 0, capinfo)
+          and capinfo["fields"] == 3 and capinfo["scrubbed"] == 30 and capinfo["fieldsTotal"] == 90, capinfo)
     check("스크립트 오류 0건", not errs, errs)
     await ctx.close()
 
@@ -2069,9 +2341,42 @@ async def test_yt_ad_scrub_data(browser):
     check("다른 사이트(example.com)에서는 활성화되지 않음", t == "undefined", t)
     await ctx2.close()
 
+    # ytInitialPlayerResponse 초기 객체 정리 + 나중에 주입되는 객체(setter) 정리
+    init_json = json.dumps({"adPlacements": [{"a": 1}], "playerAds": [{"b": 2}], "adSlots": [{"c": 3}],
+                            "adBreakParams": {"x": 1}, "adBreakHeartbeatParams": "KEEP",
+                            "videoDetails": {"videoId": "INITVID01", "title": "초기 영상"}})
+    init_page = (YT_SCRUB_HEAD + "<script>window.ytInitialPlayerResponse = " + init_json + ";</script>"
+                 + "<script>" + js("yt_ad_scrub.js") + "</script></body></html>")
+    ctx4, page4 = await new_page(browser, {"youtube.com": init_page})
+    errs4 = []
+    page4.on("pageerror", lambda e: errs4.append(str(e)))
+    await page4.goto("https://m.youtube.com/watch?v=INITVID01")
+    await page4.wait_for_timeout(100)
+    ini = await page4.evaluate("""() => {
+      const v = window.ytInitialPlayerResponse;
+      return { ad: v.adPlacements === undefined, pa: v.playerAds === undefined, sl: v.adSlots === undefined,
+        hasAd: 'adPlacements' in v, bp: v.adBreakParams, hb: v.adBreakHeartbeatParams,
+        vid: v.videoDetails && v.videoDetails.videoId, pruned: __mybYtAdScrubInfo().initialPruned };
+    }""")
+    check("ytInitialPlayerResponse 초기 객체: adPlacements·playerAds·adSlots = undefined · adBreak* 보존 · initialPruned 3",
+          ini["ad"] and ini["pa"] and ini["sl"] and ini["hasAd"]
+          and ini["bp"] == {"x": 1} and ini["hb"] == "KEEP"
+          and ini["vid"] == "INITVID01" and ini["pruned"] == 3, ini)
+    late = await page4.evaluate("""() => {
+      window.ytInitialPlayerResponse = { adPlacements: [{a: 1}], playerAds: [{b: 2}], adSlots: [{c: 3}],
+        adBreakParams: {y: 2}, videoDetails: {videoId: 'LATEVID02'} };
+      const v = window.ytInitialPlayerResponse;
+      return { ad: v.adPlacements === undefined, pa: v.playerAds === undefined, sl: v.adSlots === undefined,
+        bp: v.adBreakParams, vid: v.videoDetails && v.videoDetails.videoId, pruned: __mybYtAdScrubInfo().initialPruned };
+    }""")
+    check("뒤에 주입되는 ytInitialPlayerResponse 도 setter 가 정리 (initialPruned 6 · adBreakParams {y:2} 보존)",
+          late["ad"] and late["pa"] and late["sl"] and late["bp"] == {"y": 2}
+          and late["vid"] == "LATEVID02" and late["pruned"] == 6, late)
+    check("ytInitialPlayerResponse 페이지 스크립트 오류 0건", not errs4, errs4)
+    await ctx4.close()
 
 async def test_yt_ad_scrub_dom(browser):
-    log("유튜브 광고 순간 즉시 넘기기 — 음소거·끝 직전 이동·임시 16배속·건너뛰기 (yt_ad_scrub.js · 1.0.8)")
+    log("유튜브 광고 순간 즉시 넘기기(최후 안전망) — 음소거·끝 직전 이동·임시 16배속·건너뛰기 (yt_ad_scrub.js · 1.0.9)")
     ctx, page = await new_page(browser, {"youtube.com": YT_SCRUB_PAGE})
     await page.goto("https://m.youtube.com/watch?v=DOMVID12345")
     await page.wait_for_timeout(300)
@@ -2196,7 +2501,7 @@ async def test_yt_ad_scrub_dom(browser):
 
 # 이 묶음의 테스트 (원래 순서)
 TESTS = [test_yt_ad_reload_no_fx, test_yt_ad_reload_detect,
-         test_yt_ad_scrub_data, test_yt_ad_scrub_dom,
+         test_yt_ad_scrub_request, test_yt_ad_scrub_data, test_yt_ad_scrub_dom,
          test_shorts, test_quality, test_video_speed, test_video_speed_idle, test_yt_resume,
          test_yt_ad_reload, test_yt_ad_notice, test_yt_ad_fullscreen_skip, test_yt_ad_skip_panel_and_bg, test_yt_ad_reload_per_video, test_yt_ad_reload_shorts,
          test_yt_ad_reload_guard, test_yt_unmute, test_yt_unmute_volume0, test_yt_unmute_shorts,

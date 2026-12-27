@@ -1434,9 +1434,9 @@ def check_ext_ytlr_228():
     check("웹 테스트가 진짜 CSP 헤더로 확인한다 (test_ext_yt_lr_csp)",
           "async def test_ext_yt_lr_csp(" in web and "require-trusted-types-for 'script'" in web
           and "test_ext_yt_lr_csp" in web)
-    check("흉내 페이지 하네스가 응답 헤더를 붙일 수 있다 (new_page headers)",
-          "async def new_page(browser, pages, headers=None):" in common
-          and "headers=extra" in common)
+    check("흉내 페이지 하네스가 응답 헤더를 붙일 수 있다 (new_page headers · 1.0.9 sent 로 보낸 요청 기록)",
+          "async def new_page(browser, pages, headers=None, sent=None):" in common
+          and "headers=extra" in common and "sent.append(" in common)
     check("테스트가 CSP가 정말 걸렸는지부터 확인한다 (innerHTML이 막히는지)",
           "TrustedHTML" in web and "enforced" in web)
     check("테스트가 srv3·srv1 자막 줄과 접기·정리를 확인한다",
