@@ -51,6 +51,9 @@ final class AdDebugExport {
      *   criteo·doubleclick·googlesyndication·dfp·nam·adfit·adpopcorn (짧은 말은 낱말이 정확히 같을 때만).
      * · 1.0.3 — 유튜브 스크럽 스크립트(yt_ad_scrub.js)가 있으면 out.ytAd 에 스크럽 횟수·지금 광고 여부
      *   (window.__mybYtAdScrubInfo)를 적는다 — 다음 로그에서 무엇이 남았는지 가린다.
+     * · 1.0.6 — out.ytAd 에 지연 계측도 함께 실린다: timings(최근 20건 fetch 구간 시간 netMs·textMs·scrubMs·bytes·fields) ·
+     *   videoEvents(최근 25건 &lt;video&gt; 수명주기 rs·ns·ct·dur·paused·muted). __mybYtAdScrubInfo() 결과를 잘라내지 않고
+     *   그대로 직렬화한다(AdDebugLog.buildReport 도 DOM 스냅샷 글을 그대로 붙인다).
      */
     static final String SNAPSHOT_JS =
             "(function(){try{"

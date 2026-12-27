@@ -65,6 +65,7 @@
 
 ## 2.0.48 — 첫 영상 1회 새로고침 · 광고 감지 알림 (1.0.5에서 첫 영상 새로고침 제거·자동 새로고침 끔)
 
+- **1.0.6 — 지연 계측 (`yt_ad_scrub.js`):** `m.youtube.com` 영상 시작 전 4~5초 스피너가 어디서 오는지 가리려고 차단 동작은 그대로 두고 시간만 남긴다 — ① `wrapFetch()`의 `/youtubei/v1/player`·`get_watch` 한 건마다 `{ kind, at, wall, netMs, textMs, scrubMs, bytes, fields }`를 최근 20건 링 버퍼 `timings`에, ② `<video>` 7종 이벤트를 document 캡처 패시브 리스너로 최근 25건 `videoEvents`에. `__mybYtAdScrubInfo()`의 기존 필드는 그대로이고 `timings`·`videoEvents`가 더해져 광고 데이터 추출 `ytAd`에 실린다. 확인: `check_yt_adblock_106`·웹 `test_yt_ad_scrub_data`/`test_yt_ad_scrub_dom`.
 - **1.0.5 — 첫 영상 1회 새로고침 제거 · `yt_ad_reload.js` 주입 끔 (사용자 요청 "첫 영상이라 새로고침 없애줘. 그래야 광고 제거되는지 알 수 있을듯" → "응 꺼줘"):**
   `YouTubeTools.maybeFirstReload`·`firstReloadDone`·`Prefs.YT_FIRST_RELOAD`·`Prefs.ytFirstReload`·`AdBlock.Pure.ytWatchPage`·메뉴 `M_YT_FIRST_RELOAD`(41)를 삭제했고,
   `AdBlock.pageScript`는 유튜브 호스트에 `Js.YT_AD_SCRUB`만 붙이고 `base`를 그대로 돌려준다. 자산 `yt_ad_reload.js`·`Js.YT_AD_RELOAD` 읽기·`applyAdLimit()`·`tellBg()`(`window.__mybYtAd*&&` 가드)는 남겨 둔다 — 주입만 끔.

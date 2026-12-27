@@ -841,8 +841,8 @@ def check_adblock_thread_101():
           and "private static String readAsset(AssetManager assets, String name)" in ad)
     check("Rust JNI는 panic을 catch_unwind로 잡고 panic=abort를 쓰지 않는다",
           "catch_unwind" in lib_rs and 'panic = "abort"' not in cargo)
-    check("버전 1.0.5 · versionCode 6", 'versionName "1.0.5"' in gradle and '"1.0.5"' in gradle
-          and re.search(r"\bversionCode\s+6\b", gradle) is not None)
+    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle and '"1.0.6"' in gradle
+          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
 
 
 def check_ad_debug_export_102():
@@ -1015,8 +1015,8 @@ def check_yt_adblock_103():
     check("웹 테스트 test_youtube.py 가 yt_ad_scrub.js 를 확인",
           'js("yt_ad_scrub.js")' in web and "test_yt_ad_scrub" in web)
     check("run_tests.py STATIC_ONLY_JAVA 에 YtAdBlock.java", '"YtAdBlock.java"' in runner)
-    check("버전 1.0.5 · versionCode 6", 'versionName "1.0.5"' in gradle
-          and re.search(r"\bversionCode\s+6\b", gradle) is not None)
+    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle
+          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
     check("README 에 1.0.3 설명", "1.0.3" in readme)
 
 
@@ -1091,8 +1091,8 @@ def check_yt_adblock_104():
           "YtAdBlock.isAdStatus" in chk and "YtAdBlock.isPageadId" in chk
           and "YtAdBlock.AD_STATUS_JS" in chk and "YtAdBlock.PAGEAD_ID_JSON" in chk
           and "YtAdBlock.corsHeaders" in chk and "measurement/follow_on/" in chk)
-    check("버전 1.0.5 · versionCode 6", 'versionName "1.0.5"' in gradle
-          and re.search(r"\bversionCode\s+6\b", gradle) is not None)
+    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle
+          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.4 서로게이트 설명",
           "1.0.4" in readme and "ad_status.js" in readme and "서로게이트" in readme
           and "| **1.0.4** |" in docs_v and "1.0.4" in docs_map and "isAdStatus" in docs_map)
@@ -1153,8 +1153,72 @@ def check_yt_adblock_105():
     check("yt_ad_reload.js 자산·Js.YT_AD_RELOAD 읽기는 보존 (주입만 끔)",
           (ROOT / "app/src/main/assets/js/yt_ad_reload.js").exists()
           and 'read(c, "yt_ad_reload.js")' in js_java and "YT_AD_RELOAD" in js_java)
-    check("버전 1.0.5 · versionCode 6", 'versionName "1.0.5"' in gradle
-          and re.search(r"\bversionCode\s+6\b", gradle) is not None)
+    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle
+          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.5 (첫 영상·yt_ad_reload 자동 새로고침 끔) 설명",
           "1.0.5" in readme and "yt_ad_reload" in readme and "| **1.0.5** |" in docs_v
           and "1.0.5" in docs_map)
+
+
+def check_yt_adblock_106():
+    """1.0.6 — 지연 계측 (yt_ad_scrub.js timings · videoEvents → 광고 데이터 추출 ytAd).
+
+    m.youtube.com 영상 시작 전 4~5초 스피너가 어디서 오는지 가리려고, 차단·스크럽·재생 동작은 그대로
+    두고 시간만 잰다.
+    ① /youtubei/v1/player·get_watch fetch 한 건마다 { kind, at, wall, netMs, textMs, scrubMs, bytes, fields }를
+       최근 20건 링 버퍼(timings)에 남긴다 — t0=fetch() 호출 순간 · tNet=응답 promise · tText=text() 끝 ·
+       tScrub=scrubText() 끝.
+    ② <video> 수명주기 7종(loadstart·loadedmetadata·canplay·playing·waiting·stalled·emptied)을 document
+       캡처 패시브 리스너로 듣고 { kind: 'video:'+type, at, rs, ns, ct, dur, paused, muted }를 최근 25건
+       (videoEvents)에 남긴다 — waiting·playing·stalled 몰림은 250ms 안 중복만 거름.
+    ③ __mybYtAdScrubInfo() 가 기존 필드를 그대로 두고 timings · videoEvents 를 더한다.
+    ④ AdDebugExport 는 out.ytAd=window.__mybYtAdScrubInfo() 를 잘라내지 않고 그대로 직렬화한다.
+    """
+    log("1.0.6 지연 계측 (yt_ad_scrub.js timings · videoEvents)")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    scrub = (JS_DIR / "yt_ad_scrub.js").read_text(encoding="utf-8")
+    exp = (jd / "AdDebugExport.java").read_text(encoding="utf-8")
+    gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    docs_v = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    docs_map = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+    web = (ROOT / "tests/web/test_youtube.py").read_text(encoding="utf-8")
+
+    check("yt_ad_scrub.js: 링 버퍼 — timings 최근 20건 · videoEvents 최근 25건",
+          "var TIMING_CAP = 20, VIDEO_CAP = 25;" in scrub and "var timings = [], videoEvents = [];" in scrub
+          and "if (arr.length > cap) arr.shift();" in scrub)
+    check("yt_ad_scrub.js: Math.round(performance.now()) · Date.now() 시계",
+          "Math.round(performance.now())" in scrub and "wall: Date.now()" in scrub)
+    check("yt_ad_scrub.js: fetch 한 건마다 kind·at·netMs·textMs·scrubMs·bytes·fields",
+          "rec.netMs = Math.max(0, tNet - t0);" in scrub
+          and "rec.textMs = Math.max(0, tText - tNet);" in scrub
+          and "rec.scrubMs = Math.max(0, tScrub - tText);" in scrub
+          and "rec.bytes = text.length;" in scrub and "rec.fields = stats.fields - f0;" in scrub
+          and "kind: urlKind(u)" in scrub and "'get_watch' : 'player'" in scrub)
+    check("yt_ad_scrub.js: t0는 fetch() 호출 순간 · tNet 응답 · tText text() · tScrub scrubText()",
+          "var t0 = nowMs();" in scrub and "var tNet = nowMs();" in scrub
+          and "var tText = nowMs();" in scrub and "var tScrub = nowMs();" in scrub
+          and scrub.index("var tText = nowMs();") < scrub.index("var cleaned = scrubText(text);")
+          < scrub.index("var tScrub = nowMs();"))
+    check("yt_ad_scrub.js: <video> 7종 document 캡처 패시브 리스너",
+          "['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'emptied']" in scrub
+          and "{ capture: true, passive: true }" in scrub and "listenVideoEvents();" in scrub)
+    check("yt_ad_scrub.js: video 이벤트 { kind: 'video:'+type, at, rs, ns, ct, dur, paused, muted } · 몰림 거름",
+          "'video:' + type" in scrub and "rs: v.readyState, ns: v.networkState" in scrub
+          and "ct: +(Number(v.currentTime) || 0).toFixed(2)" in scrub
+          and "? +d.toFixed(1) : -1" in scrub and "paused: !!v.paused, muted: !!v.muted" in scrub
+          and "at - (vLastAt[type] || -1e9) < 250" in scrub)
+    check("yt_ad_scrub.js: __mybYtAdScrubInfo 에 timings·videoEvents 추가 · 기존 필드 그대로",
+          "timings: timings.slice(), videoEvents: videoEvents.slice()" in scrub
+          and "fetch: stats.fetch, xhr: stats.xhr, scrubbed: stats.scrubbed, fields: stats.fields," in scrub
+          and "skips: stats.skips, seeks: stats.seeks, mutes: stats.mutes," in scrub
+          and "timer: !!adTimer, adNow: adActive()" in scrub)
+    check("AdDebugExport: out.ytAd=window.__mybYtAdScrubInfo() 그대로 직렬화 (timings 잘라내지 않음)",
+          "out.ytAd=window.__mybYtAdScrubInfo();" in exp and "JSON.stringify(out,null,1)" in exp)
+    check("웹 테스트가 timings·videoEvents 기록을 확인",
+          "__mybYtAdScrubInfo().timings" in web and "videoEvents" in web)
+    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle
+          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
+    check("README·VERSIONS·MAP 에 1.0.6 지연 계측(timings) 설명",
+          "1.0.6" in readme and "timings" in readme and "| **1.0.6** |" in docs_v
+          and "1.0.6" in docs_map and "timings" in docs_map)

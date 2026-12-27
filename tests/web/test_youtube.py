@@ -2029,6 +2029,23 @@ async def test_yt_ad_scrub_data(browser):
           (before, after, dbl))
     check("스크럽 횟수·칸 수 기록 (다음 광고 데이터 추출 로그용)",
           after["scrubbed"] >= 5 and after["fields"] >= 15, after)
+    tm = await page.evaluate("__mybYtAdScrubInfo().timings")
+    check("지연 계측 timings (1.0.6): fetch 성공마다 kind·at·wall·netMs·textMs·scrubMs·bytes·fields",
+          len(tm) == 3 and all(set(("kind", "at", "wall", "netMs", "textMs", "scrubMs", "bytes", "fields")) <= set(x)
+                               for x in tm)
+          and [x["kind"] for x in tm] == ["player", "get_watch", "player"]
+          and [x["fields"] for x in tm] == [5, 4, 5] and all(x["bytes"] > 0 for x in tm), tm)
+    check("지연 계측 timings (1.0.6): 구간 시간은 0 이상 정수 ms · at 은 performance.now · wall 은 Date.now",
+          all(isinstance(x["netMs"], int) and isinstance(x["textMs"], int) and isinstance(x["scrubMs"], int)
+              and x["netMs"] >= 0 and x["textMs"] >= 0 and x["scrubMs"] >= 0
+              and isinstance(x["at"], int) and x["at"] >= 0 and x["wall"] > 1500000000000 for x in tm), tm)
+    capinfo = await page.evaluate("""async () => {
+      for (let i = 0; i < 25; i++) await fetch('/youtubei/v1/player?cap=' + i);
+      const t = __mybYtAdScrubInfo().timings;
+      return { n: t.length, kinds: t.map(x => x.kind), fields: t[t.length - 1].fields };
+    }""")
+    check("지연 계측 timings (1.0.6): 링 버퍼는 최근 20건만 남김",
+          capinfo["n"] == 20 and all(k == "player" for k in capinfo["kinds"]) and capinfo["fields"] == 5, capinfo)
     check("스크립트 오류 0건", not errs, errs)
     await ctx.close()
 
@@ -2049,6 +2066,26 @@ async def test_yt_ad_scrub_dom(browser):
     i = await page.evaluate("__mybYtAdScrubInfo()")
     check("광고가 없으면 음소거·이동·클릭 없음 · 200ms 간격도 안 돎",
           s["muted"] is False and s["t"] == 0 and s["clicks"] == [] and i["timer"] is False and i["adNow"] is False, (s, i))
+    check("지연 계측 videoEvents (1.0.6): 처음엔 비어 있음", i.get("videoEvents") == [], i.get("videoEvents"))
+
+    await page.evaluate("""() => {
+      const v = document.getElementById('vid');
+      ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'emptied']
+        .forEach(t => v.dispatchEvent(new Event(t)));
+    }""")
+    ve = await page.evaluate("__mybYtAdScrubInfo().videoEvents")
+    check("지연 계측 videoEvents (1.0.6): <video> 수명주기 7종을 document 캡처 패시브 리스너로 기록",
+          [x["kind"] for x in ve] == ["video:loadstart", "video:loadedmetadata", "video:canplay", "video:playing",
+                                       "video:waiting", "video:stalled", "video:emptied"]
+          and all(set(("kind", "at", "rs", "ns", "ct", "dur", "paused", "muted")) <= set(x) for x in ve)
+          and ve[0]["dur"] == 10 and ve[0]["ct"] == 0 and ve[0]["paused"] is True and ve[0]["muted"] is False
+          and isinstance(ve[0]["at"], int), ve)
+    await page.evaluate("""() => {
+      const v = document.getElementById('vid');
+      for (let i = 0; i < 5; i++) v.dispatchEvent(new Event('playing'));
+    }""")
+    ve2 = await page.evaluate("__mybYtAdScrubInfo().videoEvents")
+    check("지연 계측 videoEvents (1.0.6): playing 몰림은 250ms 안 중복을 거름", len(ve2) == 7, ve2)
 
     await page.evaluate("__startAd('showing'); __show('skip');")
     await page.wait_for_timeout(350)
