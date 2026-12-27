@@ -841,8 +841,8 @@ def check_adblock_thread_101():
           and "private static String readAsset(AssetManager assets, String name)" in ad)
     check("Rust JNI는 panic을 catch_unwind로 잡고 panic=abort를 쓰지 않는다",
           "catch_unwind" in lib_rs and 'panic = "abort"' not in cargo)
-    check("버전 1.0.3 · versionCode 4", 'versionName "1.0.3"' in gradle and '"1.0.3"' in gradle
-          and re.search(r"\bversionCode\s+4\b", gradle) is not None)
+    check("버전 1.0.4 · versionCode 5", 'versionName "1.0.4"' in gradle and '"1.0.4"' in gradle
+          and re.search(r"\bversionCode\s+5\b", gradle) is not None)
 
 
 def check_ad_debug_export_102():
@@ -962,8 +962,8 @@ def check_yt_adblock_103():
     check("shouldInterceptRequest: 광고 경로 차단 + ad.js 는 빈 JS(200 OK) 스텁",
           "ytKind == YtAdBlock.KIND_AD_PATH" in body
           and "ytKind == YtAdBlock.KIND_AD_SCRIPT" in body
-          and "ytStub = true;" in body
-          and "if (ytStub) return YtAdBlock.stubScriptResponse();" in body
+          and "ytSurrogate = YtAdBlock.stubScriptResponse();" in body
+          and "if (ytSurrogate != null) return ytSurrogate;" in body
           and 'return new WebResourceResponse("text/plain", "utf-8",' in body)
     check("shouldInterceptRequest에 view. 없음 · Referer → currentUrl 순서 그대로",
           re.search(r"\bview\s*\.", code) is None
@@ -1015,6 +1015,84 @@ def check_yt_adblock_103():
     check("웹 테스트 test_youtube.py 가 yt_ad_scrub.js 를 확인",
           'js("yt_ad_scrub.js")' in web and "test_yt_ad_scrub" in web)
     check("run_tests.py STATIC_ONLY_JAVA 에 YtAdBlock.java", '"YtAdBlock.java"' in runner)
-    check("버전 1.0.3 · versionCode 4", 'versionName "1.0.3"' in gradle
-          and re.search(r"\bversionCode\s+4\b", gradle) is not None)
+    check("버전 1.0.4 · versionCode 5", 'versionName "1.0.4"' in gradle
+          and re.search(r"\bversionCode\s+5\b", gradle) is not None)
     check("README 에 1.0.3 설명", "1.0.3" in readme)
+
+
+def check_yt_adblock_104():
+    """1.0.4 — doubleclick 200 OK 서로게이트(ad_status.js·pagead/id) + measurement/follow_on/ 회귀 감시.
+
+    사용자 로그(2026-12-27, m.youtube.com)에서 광고 차단은 100% 동작했지만
+    static.doubleclick.net/instream/ad_status.js · googleads.g.doubleclick.net/pagead/id 가
+    빈 text/plain 으로 막혀 영상 시작이 4~6초 늦었다(Brave는 지연 없음).
+    광고 차단이 켜져 있을 때만, adblock-rust 판정보다 먼저, 200 OK 서로게이트로 돌려준다.
+    """
+    log("1.0.4 doubleclick 서로게이트(ad_status.js·pagead/id) · measurement/follow_on/")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    yt = (jd / "YtAdBlock.java").read_text(encoding="utf-8")
+    bw = (jd / "BrowserWebView.java").read_text(encoding="utf-8")
+    gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+    chk = (ROOT / "tests/YtAdBlockCheck.java").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    docs_v = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    docs_map = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+
+    # ---- YtAdBlock 서로게이트 판정·본문·MIME·헤더
+    check("YtAdBlock: 서로게이트 종류 상수 KIND_AD_STATUS·KIND_PAGEAD_ID",
+          "static final int KIND_AD_STATUS = 3;" in yt and "static final int KIND_PAGEAD_ID = 4;" in yt)
+    check("YtAdBlock: ad_status.js 본문 window.google_ad_status = 1;",
+          'static final String AD_STATUS_JS = "window.google_ad_status = 1;\\n";' in yt)
+    check("YtAdBlock: pagead/id 본문 {} · application/json",
+          'static final String PAGEAD_ID_JSON = "{}";' in yt and 'MIME_JSON = "application/json"' in yt)
+    check("YtAdBlock: doubleclick.net 하위 도메인만 (isDoubleclickHost)",
+          'h.equals("doubleclick.net") || h.endsWith(".doubleclick.net")' in yt
+          and "static boolean isDoubleclickHost(String host)" in yt)
+    check("YtAdBlock: /instream/ad_status.js · /pagead/id 판정",
+          'equalsOrChild(pathOf(url), "/instream/ad_status.js")' in yt
+          and 'equalsOrChild(pathOf(url), "/pagead/id")' in yt
+          and "static boolean isAdStatus(String url)" in yt
+          and "static boolean isPageadId(String url)" in yt)
+    check("YtAdBlock: kind() 가 서로게이트를 광고 경로·ad.js 보다 먼저 본다",
+          yt.index("if (isAdStatus(url)) return KIND_AD_STATUS;") < yt.index("if (matchAdPath(url) != null) return KIND_AD_PATH;") if "if (isAdStatus(url)) return KIND_AD_STATUS;" in yt else False)
+    check("YtAdBlock: 서로게이트 200 OK 응답 · CORS 헤더(Access-Control-Allow-Origin * · Cache-Control no-store)",
+          'new WebResourceResponse(mime, "utf-8", 200, "OK", corsHeaders(), new ByteArrayInputStream(bytes))' in yt
+          and 'headers.put("Access-Control-Allow-Origin", "*")' in yt
+          and 'headers.put("Cache-Control", "no-store")' in yt
+          and "static WebResourceResponse surrogateResponse(int kind)" in yt)
+    check("YtAdBlock 차단 이유: 서로게이트 ad_status.js (200 OK) · 서로게이트 pagead/id (200 OK)",
+          'REASON_AD_STATUS = "서로게이트 ad_status.js (200 OK)"' in yt
+          and 'REASON_PAGEAD_ID = "서로게이트 pagead/id (200 OK)"' in yt)
+    check("YtAdBlock: ||youtube.com/measurement/follow_on/ 규칙",
+          'if (path.startsWith("/measurement/follow_on/")) return "||youtube.com/measurement/follow_on/";' in yt)
+
+    # ---- BrowserWebView: 광고 차단 켜짐 + kind 먼저 + adblock-rust 보다 앞 + 서로게이트 반환 · view. 없음
+    body = method_body(bw, "shouldInterceptRequest") or ""
+    code = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    code = re.sub(r"//[^\n]*", "", code)
+    check("shouldInterceptRequest: KIND_AD_STATUS·KIND_PAGEAD_ID 분기 + surrogateResponse",
+          "ytKind == YtAdBlock.KIND_AD_STATUS" in body
+          and "ytKind == YtAdBlock.KIND_PAGEAD_ID" in body
+          and "ytSurrogate = YtAdBlock.surrogateResponse(ytKind);" in body)
+    check("shouldInterceptRequest: YtAdBlock.kind 가 a.adblock.shouldBlock(adblock-rust) 보다 먼저",
+          "if (a.adblockOn) {" in body and "int ytKind = YtAdBlock.kind(url);" in body
+          and "a.adblock.shouldBlock(url, page, type, host)" in body
+          and body.index("YtAdBlock.kind(url)") < body.index("a.adblock.shouldBlock(url, page, type, host)"))
+    check("shouldInterceptRequest: 서로게이트 응답 반환 + 이유 기록",
+          "if (ytSurrogate != null) return ytSurrogate;" in body
+          and "AdDebugLog.record(blocked, type, url, host, page, reason);" in body
+          and "YtAdBlock.REASON_AD_STATUS" in body and "YtAdBlock.REASON_PAGEAD_ID" in body)
+    check("shouldInterceptRequest에 view. 없음 · Referer → currentUrl 순서 그대로",
+          re.search(r"\bview\s*\.", code) is None
+          and "AdBlock.Pure.referer(headers)" in body and "page = a.currentUrl" in body)
+
+    # ---- 테스트·버전·문서
+    check("YtAdBlockCheck 가 서로게이트 판정·본문·헤더·measurement 를 확인",
+          "YtAdBlock.isAdStatus" in chk and "YtAdBlock.isPageadId" in chk
+          and "YtAdBlock.AD_STATUS_JS" in chk and "YtAdBlock.PAGEAD_ID_JSON" in chk
+          and "YtAdBlock.corsHeaders" in chk and "measurement/follow_on/" in chk)
+    check("버전 1.0.4 · versionCode 5", 'versionName "1.0.4"' in gradle
+          and re.search(r"\bversionCode\s+5\b", gradle) is not None)
+    check("README·VERSIONS·MAP 에 1.0.4 서로게이트 설명",
+          "1.0.4" in readme and "ad_status.js" in readme and "서로게이트" in readme
+          and "| **1.0.4** |" in docs_v and "1.0.4" in docs_map and "isAdStatus" in docs_map)

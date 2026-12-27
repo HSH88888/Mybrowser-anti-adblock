@@ -87,6 +87,7 @@ def run_all():
     core.check_adblock_thread_101()
     core.check_ad_debug_export_102()
     core.check_yt_adblock_103()
+    core.check_yt_adblock_104()
     core.check_237()
     vocab.check_fs_240()
     vocab.check_vocab_240()

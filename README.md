@@ -1,8 +1,9 @@
 # 🌐 내 브라우저 (My Browser)
 
-> ### MyBrowser Anti AdBlock 1.0.3 (광고 차단 특화판 · 유튜브 광고 즉시 넘기기)
+> ### MyBrowser Anti AdBlock 1.0.4 (광고 차단 특화판 · 유튜브 로딩 지연 수정)
 > `MyBrowser-Anti`(2.0.85-ag)에서 **광고 차단(AdBlock) 기능만** Brave의 `adblock-rust` 0.13.11로 올린 별도 앱입니다.
-> - 앱 이름 `MyBrowser Anti AdBlock` · 애플리케이션 id `com.hsh.mybrowser.adblock` · versionName `1.0.3`(versionCode 4) — 기존 MyBrowser-Anti와 나란히 설치됩니다.
+> - 앱 이름 `MyBrowser Anti AdBlock` · 애플리케이션 id `com.hsh.mybrowser.adblock` · versionName `1.0.4`(versionCode 5) — 기존 MyBrowser-Anti와 나란히 설치됩니다.
+> - **1.0.4 200 OK 서로게이트 (로딩 4~6초 지연 수정)**: 1.0.3은 광고는 100% 막았지만 `static.doubleclick.net/instream/ad_status.js`와 `googleads.g.doubleclick.net/pagead/id`를 adblock-rust가 빈 `text/plain`으로 막아, 플레이어가 실패로 보고 재시도하며 영상 시작이 4~6초 늦었습니다. 이제 Brave처럼 **200 OK 본문**으로 대신 돌려줍니다 — `ad_status.js`는 `application/javascript` 200 OK `window.google_ad_status = 1;`, `pagead/id`는 `application/json` 200 OK `{}` (둘 다 `Access-Control-Allow-Origin: *` · `Cache-Control: no-store`, doubleclick.net 하위 도메인에서만, 광고 차단이 켜져 있을 때만 adblock-rust 판정보다 먼저). 남아 있던 측정 핑 `||youtube.com/measurement/follow_on/`도 함께 막습니다. 광고 데이터 추출 이유에는 `서로게이트 ad_status.js (200 OK)` · `서로게이트 pagead/id (200 OK)`로 남습니다. (`YtAdBlock`)
 > - **1.0.3 유튜브 광고 즉시 넘기기**: 유튜브가 자기 도메인 안에서 부르는 광고 요청(`||youtube.com/api/stats/ads`·`||youtube.com/ytcs/adview`·`||youtube.com/ytcs/adinteraction`·`||youtube.com/pagead/`)과 플레이어 광고 스크립트(`/s/player/.../ad.js`)를 광고 차단이 켜져 있을 때만 막습니다. `ad.js`는 화면이 깨지지 않게 **빈 스크립트(`application/javascript`, 200 OK, `/* blocked */`)** 로 대신 돌려줍니다. 유튜브 페이지에는 `yt_ad_scrub.js`를 따로 넣어 ① `/youtubei/v1/player`·`/get_watch` 응답의 광고 칸(`adPlacements`·`playerAds`·`adSlots`·`adBreakHeartbeatParams`·`adBreakParams`, 중첩 `playerResponse` 안쪽까지)을 지우고 ② `.ad-showing`·`.ad-interrupting`·보이는 `.ytp-ad-player-overlay`가 뜬 순간 영상을 잠깐 음소거(끝나면 원래 muted로 복원)하고 `currentTime = duration`으로 넘기며 보이는 건너뛰기·닫기 단추를 누릅니다. `광고 데이터 추출`의 DOM JSON에 `ytAd`(스크럽 횟수·지금 광고 여부)도 남습니다. (`YtAdBlock`·`yt_ad_scrub.js`)
 > - **1.0.2 광고 데이터 추출**: 더보기(⋮) 첫 화면(바둑판은 `자주 쓰는 것`)의 **`광고 데이터 추출`** 버튼 — 광고가 뜬 화면에서 한 번 누르면 ① 기본 정보(시각 KST·버전·페이지·광고 차단 켬/끔·필터 목록 규칙 수·코스메틱 CSS 상태) ② 최근 네트워크 요청 최신 300건(막음/통과·종류·호스트·발생 페이지·이유·정리한 주소) ③ 페이지의 iframe과 광고 의심 DOM(태그·id·class·src/href·크기·보임) + 주입된 광고 숨김 style 태그를 한 글(.txt)로 뽑아 **클립보드에 바로 복사**하고 `[클립보드 복사]`·`[파일 저장/공유]` 카드를 띄웁니다. 주소의 쿼리 값(토큰)·#조각·아이디:비밀번호는 지우고 헤더(쿠키·Authorization)는 기록하지 않습니다. (`AdDebugLog`·`AdDebugExport`)
 > - **1.0.1 핫픽스**: `shouldInterceptRequest`(웹뷰 IO 스레드 `Chrome_IOThread`) 안에서 `view.getUrl()`을 부르던 것을 없앴습니다 — 1.0.0은 실행 직후 "설치된 웹뷰 버전이 충돌을 일으킵니다" 팝업과 함께 크래시했습니다. 이제 발생 페이지는 요청 헤더 `Referer` → volatile `currentUrl` 순서로 얻고, 광고 목록 백그라운드 적재는 미리 잡은 `AssetManager`만 씁니다.
@@ -14,7 +15,7 @@
 갤럭시폰용 나만의 인터넷 브라우저예요. 영상은 브라우저 안에서 바로 재생해요 (전체화면·비율·위치 조절).
 
 ## 📲 설치 (휴대폰에서)
-👉 **[MyBrowser Anti AdBlock 1.0.3 APK 다운로드](https://github.com/HSH88888/update-list/releases/download/mybrowser-anti-adblock-v1.0.3/mybrowser-anti-adblock-1.0.3.apk)** — 공개 배포는 `HSH88888/update-list` 릴리스에서 해요.
+👉 **[MyBrowser Anti AdBlock 1.0.4 APK 다운로드](https://github.com/HSH88888/update-list/releases/download/mybrowser-anti-adblock-v1.0.4/mybrowser-anti-adblock-1.0.4.apk)** — 공개 배포는 `HSH88888/update-list` 릴리스에서 해요.
 
 1. 휴대폰에서 위 링크를 눌러 내려받아요.
 2. 받은 파일을 눌러 설치해요. ("출처를 알 수 없는 앱" 허용이 필요할 수 있어요.)

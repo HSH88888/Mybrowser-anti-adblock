@@ -230,15 +230,28 @@ final class BrowserWebView {
             if (page == null || page.isEmpty()) page = a.currentUrl;
             String type = AdBlock.Pure.requestType(headers, url);
             boolean blocked = false;
-            boolean ytStub = false;
+            WebResourceResponse ytSurrogate = null;   // 1.0.4 — 유튜브·doubleclick 서로게이트(200 OK) 응답
             String reason = "통과";
             if (a.adblockOn) {
                 // 1.0.3 — 유튜브 자체 광고 경로·플레이어 ad.js (광고 차단이 켜져 있을 때만)
+                // 1.0.4 — ad.js·ad_status.js·pagead/id 서로게이트(200 OK)를 adblock-rust 빈 text/plain 판정보다 먼저 돌려준다
                 int ytKind = YtAdBlock.kind(url);
                 if (ytKind == YtAdBlock.KIND_AD_SCRIPT) {
                     blocked = true;
-                    ytStub = true;   // 하드 실패 대신 200 OK 빈 JS — 플레이어가 로드를 기다리다 깨지지 않게
+                    ytSurrogate = YtAdBlock.stubScriptResponse();   // 하드 실패 대신 200 OK 빈 JS — 플레이어가 로드를 기다리다 깨지지 않게
                     reason = YtAdBlock.REASON_AD_SCRIPT;
+                    a.adblock.blockedOnPage.incrementAndGet();
+                    a.adblock.blockedTotal.incrementAndGet();
+                } else if (ytKind == YtAdBlock.KIND_AD_STATUS) {
+                    blocked = true;
+                    ytSurrogate = YtAdBlock.surrogateResponse(ytKind);   // 1.0.4 — 200 OK window.google_ad_status = 1;
+                    reason = YtAdBlock.REASON_AD_STATUS;
+                    a.adblock.blockedOnPage.incrementAndGet();
+                    a.adblock.blockedTotal.incrementAndGet();
+                } else if (ytKind == YtAdBlock.KIND_PAGEAD_ID) {
+                    blocked = true;
+                    ytSurrogate = YtAdBlock.surrogateResponse(ytKind);   // 1.0.4 — 200 OK {}
+                    reason = YtAdBlock.REASON_PAGEAD_ID;
                     a.adblock.blockedOnPage.incrementAndGet();
                     a.adblock.blockedTotal.incrementAndGet();
                 } else if (ytKind == YtAdBlock.KIND_AD_PATH) {
@@ -259,7 +272,8 @@ final class BrowserWebView {
             AdDebugLog.record(blocked, type, url, host, page, reason);
             if (blocked) {
                 // 1.0.3 — ad.js 는 빈 JS(200 OK)로 대체, 나머지는 기존처럼 빈 text/plain
-                if (ytStub) return YtAdBlock.stubScriptResponse();
+                // 1.0.4 — 서로게이트(ad.js·ad_status.js·pagead/id)는 각자의 200 OK 본문으로
+                if (ytSurrogate != null) return ytSurrogate;
                 return new WebResourceResponse("text/plain", "utf-8",
                         new ByteArrayInputStream(new byte[0]));
             }
