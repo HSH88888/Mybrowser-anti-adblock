@@ -4,6 +4,8 @@ package com.hsh.mybrowser;
  * 1.0.3 — 유튜브 자체 광고 경로·ad.js 스텁 판정 확인 (YtAdBlock, 안드로이드 없이 돈다).
  * 1.0.4 — doubleclick 서로게이트(ad_status.js·pagead/id) 200 OK 판정·본문·MIME·헤더와
  *          measurement/follow_on/ 차단 확인.
+ * 1.0.8 (2안) — /s/player/.../ad.js 는 더 이상 막지도 빈 스텁으로 바꾸지도 않는다(kind = KIND_NONE,
+ *          isPlayerAdScript 는 원본 통과용 판정으로 남김).
  *
  * <p>사용자 로그(2026-12-27)에서 통과하던 유튜브 자체 광고 요청:
  * /api/stats/ads · /ytcs/adview · /ytcs/adinteraction · /pagead/ 와 /s/player/.../ad.js.
@@ -41,17 +43,20 @@ public class YtAdBlockCheck {
         eq("kind(api/stats/ads) = KIND_AD_PATH", YtAdBlock.KIND_AD_PATH,
                 YtAdBlock.kind("https://m.youtube.com/api/stats/ads?ver"));
 
-        // ---- 플레이어 광고 스크립트 ad.js → 빈 JS 스텁
-        eq("m.youtube.com /s/player/.../ad.js → 스텁", YtAdBlock.KIND_AD_SCRIPT,
+        // ---- 1.0.8 — 플레이어 광고 스크립트 ad.js 는 막지 않고 원본 그대로 통과
+        eq("m.youtube.com /s/player/.../ad.js → 차단 종류 아님 (원본 통과)", YtAdBlock.KIND_NONE,
                 YtAdBlock.kind("https://m.youtube.com/s/player/e03ac44d/player-plasma-es6-ko_KR.vflset/ad.js"));
-        eq("www.youtube.com /s/player/.../ad.js → 스텁", YtAdBlock.KIND_AD_SCRIPT,
+        eq("www.youtube.com /s/player/.../ad.js → 차단 종류 아님 (원본 통과)", YtAdBlock.KIND_NONE,
                 YtAdBlock.kind("https://www.youtube.com/s/player/e03ac44d/player-plasma-es6-ko_KR.vflset/ad.js"));
-        eq("ad.js 쿼리·#조각이 붙어도 스텁", true,
+        eq("ad.js 판정(isPlayerAdScript)은 통과용으로 남는다", true,
+                YtAdBlock.isPlayerAdScript("https://m.youtube.com/s/player/e03ac44d/player-plasma-es6-ko_KR.vflset/ad.js"));
+        eq("ad.js 쿼리·#조각이 붙어도 판정", true,
                 YtAdBlock.isPlayerAdScript("https://m.youtube.com/s/player/aaa/x/ad.js?v=1#f"));
-        eq("youtube.com 루트의 /s/player/.../ad.js → 스텁", true,
+        eq("youtube.com 루트의 /s/player/.../ad.js → 판정", true,
                 YtAdBlock.isPlayerAdScript("https://youtube.com/s/player/aaa/ad.js"));
-        eq("ad.js 스텁 내용은 /* blocked */", "/* blocked */", YtAdBlock.STUB_JS);
-        eq("ad.js 스텁은 application/javascript 200 OK 로 돌려준다", "application/javascript", YtAdBlock.MIME_JS);
+        eq("ad.js 통과 이유", "통과 · 유튜브 ad.js 원본", YtAdBlock.REASON_AD_SCRIPT_PASS);
+        eq("ad_status.js 는 여전히 application/javascript 서로게이트", "application/javascript",
+                YtAdBlock.MIME_JS);
 
         // ---- 같은 호스트의 정상 스크립트·API 는 통과
         eq("플레이어 base.js 는 아님", YtAdBlock.KIND_NONE,
@@ -160,9 +165,7 @@ public class YtAdBlockCheck {
                 YtAdBlock.corsHeaders().get("Access-Control-Allow-Origin"));
         eq("서로게이트 캐시 금지: Cache-Control no-store", "no-store",
                 YtAdBlock.corsHeaders().get("Cache-Control"));
-        eq("ad.js 서로게이트 MIME 은 application/javascript", "application/javascript",
-                YtAdBlock.surrogateMime(YtAdBlock.KIND_AD_SCRIPT));
-        eq("ad.js 서로게이트 본문", "/* blocked */", YtAdBlock.surrogateBody(YtAdBlock.KIND_AD_SCRIPT));
+        eq("ad.js 는 서로게이트하지 않는다 (KIND_NONE MIME 없음)", null, YtAdBlock.surrogateMime(YtAdBlock.KIND_NONE));
         eq("광고 경로는 서로게이트 응답 없음", null, YtAdBlock.surrogateBody(YtAdBlock.KIND_AD_PATH));
         eq("KIND_NONE 은 서로게이트 MIME 없음", null, YtAdBlock.surrogateMime(YtAdBlock.KIND_NONE));
 

@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-// MyBrowser Anti AdBlock 1.0.7 — MyBrowser-Anti와 나란히 설치되는 광고 차단 특화판
+// MyBrowser Anti AdBlock 1.0.8 — MyBrowser-Anti와 나란히 설치되는 광고 차단 특화판
 // (1.0.1: shouldInterceptRequest에서 view.getUrl() 제거 — Chrome_IOThread 스레드 크래시 핫픽스)
 // (1.0.2: 더보기 › 광고 데이터 추출 버튼 — 최근 요청 300건 링 버퍼 + DOM 광고 의심 요소 + 필터 상태, 클립보드·파일 공유)
 // (1.0.3: 유튜브 자체 광고 경로·ad.js 빈 스크립트 대체 + yt_ad_scrub.js — get_watch/player 광고 칸 삭제·광고 순간 음소거/끝으로/건너뛰기)
@@ -12,6 +12,9 @@ plugins {
 //        __mybYtAdScrubInfo() 에 남기고 광고 데이터 추출 ytAd 에 그대로 실린다 · 차단·재생 동작은 그대로)
 // (1.0.7: 유튜브 광고 칸을 지우지 않고 비운다 — adPlacements·playerAds·adSlots 는 빈 배열 [], adBreakHeartbeatParams·adBreakParams 는
 //        그대로 둔다 · 1.0.6 실기기 로그: 광고 차단 켬에서 get_watch 뒤 17초 멈춤(loadstart→loadedmetadata), 끄면 0초 시작)
+// (1.0.8 · 2안: get_watch·player 응답 변조를 끄고 원본 그대로 통과(scrubMode skip-only · scrubbed 0) · ad.js 차단/빈 스텁 제거해
+//        원본 로드 · .ad-showing 즉시 음소거 + 끝 직전(duration-0.1) 이동 + 임시 16배속(종료 시 복원) + 스킵 버튼 클릭(100ms 폴링)
+//        · 1.0.7 실기기 로그: 빈 배열로 바꿔도 loadstart→loadedmetadata 16.1초 멈춤 그대로)
 // (애플리케이션 id만 다르고 자바 패키지·클래스 이름은 com.hsh.mybrowser 그대로 — JNI 이름 유지)
 def localProps = new java.util.Properties()
 def localPropsFile = rootProject.file('local.properties')
@@ -27,8 +30,8 @@ android {
         applicationId "com.hsh.mybrowser.adblock"
         minSdk 26
         targetSdk 36
-        versionCode 8
-        versionName "1.0.7"
+        versionCode 9
+        versionName "1.0.8"
         // 2.0.79 — 두뇌 엔진(Rust, rust/myb-engine)은 arm64-v8a만 싣는다 (사용자 폰 = 폴드8 = arm64).
         // 다른 구조(에뮬레이터 등)에서는 .so가 없어 앱이 조용히 자바 코드로 돈다 — 기능은 그대로.
         ndk {

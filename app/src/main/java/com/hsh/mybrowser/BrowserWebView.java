@@ -233,16 +233,12 @@ final class BrowserWebView {
             WebResourceResponse ytSurrogate = null;   // 1.0.4 — 유튜브·doubleclick 서로게이트(200 OK) 응답
             String reason = "통과";
             if (a.adblockOn) {
-                // 1.0.3 — 유튜브 자체 광고 경로·플레이어 ad.js (광고 차단이 켜져 있을 때만)
-                // 1.0.4 — ad.js·ad_status.js·pagead/id 서로게이트(200 OK)를 adblock-rust 빈 text/plain 판정보다 먼저 돌려준다
+                // 1.0.3 — 유튜브 자체 광고 경로 (광고 차단이 켜져 있을 때만)
+                // 1.0.4 — ad_status.js·pagead/id 서로게이트(200 OK)를 adblock-rust 빈 text/plain 판정보다 먼저 돌려준다
+                // 1.0.8 (2안) — 플레이어 ad.js 는 막지도 빈 스텁으로 바꾸지도 않고 원본을 그대로 통과시킨다
+                //   (1.0.7 실기기 로그: get_watch 변조 + ad.js 빈 스텁 뒤에도 16.1초 멈춤 — 원인을 빼는 최소 변경)
                 int ytKind = YtAdBlock.kind(url);
-                if (ytKind == YtAdBlock.KIND_AD_SCRIPT) {
-                    blocked = true;
-                    ytSurrogate = YtAdBlock.stubScriptResponse();   // 하드 실패 대신 200 OK 빈 JS — 플레이어가 로드를 기다리다 깨지지 않게
-                    reason = YtAdBlock.REASON_AD_SCRIPT;
-                    a.adblock.blockedOnPage.incrementAndGet();
-                    a.adblock.blockedTotal.incrementAndGet();
-                } else if (ytKind == YtAdBlock.KIND_AD_STATUS) {
+                if (ytKind == YtAdBlock.KIND_AD_STATUS) {
                     blocked = true;
                     ytSurrogate = YtAdBlock.surrogateResponse(ytKind);   // 1.0.4 — 200 OK window.google_ad_status = 1;
                     reason = YtAdBlock.REASON_AD_STATUS;
@@ -259,6 +255,9 @@ final class BrowserWebView {
                     reason = YtAdBlock.REASON_AD_PATH + " · " + YtAdBlock.matchAdPath(url);
                     a.adblock.blockedOnPage.incrementAndGet();
                     a.adblock.blockedTotal.incrementAndGet();
+                } else if (YtAdBlock.isPlayerAdScript(url)) {
+                    // 1.0.8 — ad.js 는 adblock-rust 필터에도 막히지 않게 여기서 원본 그대로 통과시킨다
+                    reason = YtAdBlock.REASON_AD_SCRIPT_PASS;
                 } else if (a.adblock.shouldBlock(url, page, type, host)) {
                     blocked = true;
                     reason = "규칙 일치";
@@ -271,8 +270,8 @@ final class BrowserWebView {
             // 1.0.2 — 「광고 데이터 추출」용 최근 요청 기록 (IO 스레드 — WebView 메서드 없이 값만 넘긴다)
             AdDebugLog.record(blocked, type, url, host, page, reason);
             if (blocked) {
-                // 1.0.3 — ad.js 는 빈 JS(200 OK)로 대체, 나머지는 기존처럼 빈 text/plain
-                // 1.0.4 — 서로게이트(ad.js·ad_status.js·pagead/id)는 각자의 200 OK 본문으로
+                // 1.0.3 — 광고 경로는 빈 text/plain 으로 막는다
+                // 1.0.4 — 서로게이트(ad_status.js·pagead/id)는 각자의 200 OK 본문으로
                 if (ytSurrogate != null) return ytSurrogate;
                 return new WebResourceResponse("text/plain", "utf-8",
                         new ByteArrayInputStream(new byte[0]));

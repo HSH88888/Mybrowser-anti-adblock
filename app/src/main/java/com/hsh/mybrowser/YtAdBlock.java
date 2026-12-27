@@ -9,12 +9,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 1.0.3 — 유튜브 자체(1st-party) 광고 경로와 플레이어 광고 스크립트(ad.js) 처리.
+ * 1.0.3 — 유튜브 자체(1st-party) 광고 경로 처리.
  * 1.0.4 — 플레이어가 기다리는 doubleclick 광고 스크립트·광고 ID 요청을 200 OK 서로게이트로 돌려준다.
+ * 1.0.8 (2안) — 플레이어 광고 스크립트(ad.js) 차단·빈 스텁을 없애 원본을 그대로 통과시킨다.
  *
  * <p>사용자 로그(2026-12-27, m.youtube.com)에서 광고 차단이 켜져 있는데도
  * ① {@code /youtubei/v1/get_watch}·{@code /api/stats/ads}·{@code /ytcs/adview}·
- *    {@code /ytcs/adinteraction}·{@code /s/player/.../ad.js} 가 통과해 광고가 1초쯤 보였고
+ *    {@code /ytcs/adinteraction} 가 통과해 광고가 1초쯤 보였고
  * ② 광고가 화면(DOM)에 실제로 붙었다. 같은 도메인(youtube.com) 안의 경로라
  * 호스트 목록·EasyList·List-KR 규칙이 막지 못하므로, 광고 차단이 켜져 있을 때만
  * 이 모듈이 경로를 보고 막는다.
@@ -43,12 +44,14 @@ import java.util.Map;
  * {@code notyoutube.com} 은 아니다. 정상 재생 API({@code /api/stats/watchtime}·
  * {@code /api/stats/qoe}·{@code /youtubei/v1/...})는 막지 않는다.
  *
- * <p><b>ad.js 는 빈 스크립트 200 OK 로 대신 돌려준다.</b>
- * 플레이어는 광고 스크립트가 로드되기를 기다리는데 하드 실패(빈 text/plain·네트워크 오류)로 막으면
- * 플레이어 상태가 깨질 수 있어 {@code application/javascript} 200 OK {@code /* blocked *&#47;} 를 준다.
- * (다른 모든 차단 요청은 기존처럼 빈 text/plain 응답 그대로.)
+ * <p><b>1.0.8 — ad.js 는 막지 않는다.</b> 1.0.3~1.0.7은 {@code /s/player/.../ad.js} 를 200 OK 빈 JS 스텁으로
+ * 바꿨는데, 1.0.7 실기기 로그에서 {@code get_watch} 광고 칸을 빈 배열로 바꾸고 ad.js 도 스텁으로 막은
+ * 뒤에도 영상 시작이 16.1초 멈췄다(광고 차단을 끄면 0초 재생). 이제 ad.js 는 원본을 그대로 통과시키고
+ * ({@link #isPlayerAdScript} 로 판정해 adblock-rust 필터에도 막히지 않게 한다 — 통과 이유
+ * {@link #REASON_AD_SCRIPT_PASS}), 플레이어가 뜨는 광고는 페이지 안 {@code yt_ad_scrub.js} 가
+ * 즉시 음소거·끝 이동·스킵 버튼 클릭으로 넘긴다.
  *
- * <p>페이지 안의 광고 데이터 지우기·즉시 넘기기는 {@code assets/js/yt_ad_scrub.js}
+ * <p>페이지 안의 즉시 넘기기는 {@code assets/js/yt_ad_scrub.js}
  * (AdBlock.pageScript가 유튜브 호스트에서만 주입)가 맡는다. 이 파일의 Pure 판단은
  * 안드로이드 없이 {@code tests/YtAdBlockCheck}가 확인한다.
  */
@@ -57,14 +60,11 @@ final class YtAdBlock {
     static final int KIND_NONE = 0;
     /** 위 유튜브 자체 광고 경로 — 빈 응답으로 막는다 */
     static final int KIND_AD_PATH = 1;
-    /** /s/player/.../ad.js — 빈 JS 스텁(200 OK)으로 바꾼다 */
-    static final int KIND_AD_SCRIPT = 2;
     /** 1.0.4 — static.doubleclick.net/instream/ad_status.js — 200 OK 서로게이트 스크립트 */
     static final int KIND_AD_STATUS = 3;
     /** 1.0.4 — googleads.g.doubleclick.net/pagead/id — 200 OK 서로게이트 JSON */
     static final int KIND_PAGEAD_ID = 4;
 
-    static final String STUB_JS = "/* blocked */";
     /** 1.0.4 — 플레이어가 기다리는 ad_status.js 서로게이트 본문 */
     static final String AD_STATUS_JS = "window.google_ad_status = 1;\n";
     /** 1.0.4 — pagead/id 서로게이트 본문 (빈 JSON) */
@@ -72,19 +72,19 @@ final class YtAdBlock {
     static final String MIME_JS = "application/javascript";
     static final String MIME_JSON = "application/json";
     static final String REASON_AD_PATH = "유튜브 광고 경로 차단";
-    static final String REASON_AD_SCRIPT = "유튜브 ad.js 빈 스크립트 대체";
+    /** 1.0.8 — ad.js 는 막지 않고 원본 그대로 통과 (빈 스텁 대체 없음) */
+    static final String REASON_AD_SCRIPT_PASS = "통과 · 유튜브 ad.js 원본";
     static final String REASON_AD_STATUS = "서로게이트 ad_status.js (200 OK)";
     static final String REASON_PAGEAD_ID = "서로게이트 pagead/id (200 OK)";
 
     private YtAdBlock() {
     }
 
-    /** 이 요청의 유튜브 전용 처리 종류 — KIND_NONE / KIND_AD_PATH / KIND_AD_SCRIPT / KIND_AD_STATUS / KIND_PAGEAD_ID */
+    /** 이 요청의 유튜브 전용 처리 종류 — KIND_NONE / KIND_AD_PATH / KIND_AD_STATUS / KIND_PAGEAD_ID (1.0.8부터 ad.js 는 KIND_NONE) */
     static int kind(String url) {
         // 1.0.4 — 서로게이트를 먼저 본다 (adblock-rust 가 빈 text/plain 으로 막기 전에 200 OK 로 돌려주려고)
         if (isAdStatus(url)) return KIND_AD_STATUS;
         if (isPageadId(url)) return KIND_PAGEAD_ID;
-        if (isPlayerAdScript(url)) return KIND_AD_SCRIPT;
         if (matchAdPath(url) != null) return KIND_AD_PATH;
         return KIND_NONE;
     }
@@ -126,7 +126,11 @@ final class YtAdBlock {
         return null;
     }
 
-    /** https://m.youtube.com/s/player/&lt;id&gt;/…/ad.js · www.youtube.com/… — 플레이어 광고 스크립트 */
+    /**
+     * https://m.youtube.com/s/player/&lt;id&gt;/…/ad.js · www.youtube.com/… — 플레이어 광고 스크립트.
+     * 1.0.8부터 차단하지 않고 원본 그대로 통과시킨다 — shouldInterceptRequest가 이 판정으로
+     * adblock-rust 필터에도 막히지 않게 하고 통과 이유({@link #REASON_AD_SCRIPT_PASS})를 남긴다.
+     */
     static boolean isPlayerAdScript(String url) {
         if (!isYoutubeHost(hostOf(url))) return false;
         String path = pathOf(url);
@@ -146,13 +150,9 @@ final class YtAdBlock {
         return equalsOrChild(pathOf(url), "/pagead/id");
     }
 
-    /** 막은 ad.js 대신 돌려줄 200 OK 빈 스크립트 응답 (IO 스레드에서 만들어도 안전) */
-    static WebResourceResponse stubScriptResponse() {
-        return okResponse(MIME_JS, STUB_JS);
-    }
-
     /**
-     * 1.0.4 — 서로게이트 종류(ad.js·ad_status.js·pagead/id)의 200 OK 응답. 서로게이트가 아니면 null.
+     * 1.0.4 — 서로게이트 종류(ad_status.js·pagead/id)의 200 OK 응답. 서로게이트가 아니면 null.
+     * 1.0.8 — ad.js 는 서로게이트하지 않는다(원본 그대로 통과).
      * 헤더는 CORS 허용 + 캐시 금지 (스크립트가 페이지 출처에서 로드되는 것을 막지 않게).
      */
     static WebResourceResponse surrogateResponse(int kind) {
@@ -161,17 +161,16 @@ final class YtAdBlock {
         return okResponse(mime, surrogateBody(kind));
     }
 
-    /** 1.0.4 — 서로게이트 본문 (ad.js → STUB_JS, ad_status.js → AD_STATUS_JS, pagead/id → PAGEAD_ID_JSON). 아니면 null */
+    /** 1.0.4 — 서로게이트 본문 (ad_status.js → AD_STATUS_JS, pagead/id → PAGEAD_ID_JSON). 아니면 null */
     static String surrogateBody(int kind) {
-        if (kind == KIND_AD_SCRIPT) return STUB_JS;
         if (kind == KIND_AD_STATUS) return AD_STATUS_JS;
         if (kind == KIND_PAGEAD_ID) return PAGEAD_ID_JSON;
         return null;
     }
 
-    /** 1.0.4 — 서로게이트 MIME (스크립트 2종 → application/javascript, pagead/id → application/json). 아니면 null */
+    /** 1.0.4 — 서로게이트 MIME (ad_status.js → application/javascript, pagead/id → application/json). 아니면 null */
     static String surrogateMime(int kind) {
-        if (kind == KIND_AD_SCRIPT || kind == KIND_AD_STATUS) return MIME_JS;
+        if (kind == KIND_AD_STATUS) return MIME_JS;
         if (kind == KIND_PAGEAD_ID) return MIME_JSON;
         return null;
     }
