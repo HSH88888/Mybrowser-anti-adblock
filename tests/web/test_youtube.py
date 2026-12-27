@@ -1942,6 +1942,15 @@ SCRUB_WATCH_JSON = json.dumps({
     "watchNextResponse": {"contents": {"x": 1}, "adSlots": [{"c": 3}]},
 }, ensure_ascii=False)
 SCRUB_NEXT_JSON = json.dumps({"contents": {"x": 1}, "adSlots": [{"keep": 1}]}, ensure_ascii=False)
+# 1.0.7 — 이미 빈 배열인 칸은 그대로 두고 세지 않는다 · 배열이 아닌 값(null)은 [] 로 바꾼다
+SCRUB_EMPTY_JSON = json.dumps({
+    "videoDetails": {"title": "빈 칸 테스트"},
+    "adPlacements": [], "playerAds": [{"b": 1}], "adSlots": None, "adBreakHeartbeatParams": "KEEP",
+}, ensure_ascii=False)
+SCRUB_ALL_EMPTY_JSON = json.dumps({
+    "videoDetails": {"title": "이미 다 빈 배열"},
+    "adPlacements": [], "playerAds": [], "adSlots": [], "adBreakParams": {"y": 2},
+}, ensure_ascii=False)
 
 
 async def test_yt_ad_scrub_data(browser):
@@ -1958,57 +1967,75 @@ async def test_yt_ad_scrub_data(browser):
     r = await page.evaluate("""async () => {
       const res = await fetch('/youtubei/v1/player?prettyPrint=false', {method: 'POST', body: '{}'});
       const j = await res.json();
+      const empty = k => Array.isArray(j[k]) && j[k].length === 0;
       return { status: res.status, ok: res.ok, type: res.headers.get('content-type'),
         cl: res.headers.get('content-length'), url: res.url,
         title: j.videoDetails && j.videoDetails.title, hasStreaming: !!j.streamingData,
-        hasAd: ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'].filter(k => k in j) };
+        emptied: ['adPlacements','playerAds','adSlots'].filter(empty),
+        present: ['adPlacements','playerAds','adSlots'].filter(k => Object.prototype.hasOwnProperty.call(j, k)),
+        keepHb: j.adBreakHeartbeatParams, keepBp: j.adBreakParams };
     }""")
-    check("fetch /youtubei/v1/player: 5개 광고 칸 제거 · 정상 메타 유지 · 200 OK",
-          r["status"] == 200 and r["ok"] and r["hasAd"] == [] and r["title"] == "테스트 영상" and r["hasStreaming"], r)
+    check("fetch /youtubei/v1/player (1.0.7): adPlacements·playerAds·adSlots 는 빈 배열 [] · 정상 메타 유지 · 200 OK",
+          r["status"] == 200 and r["ok"] and r["emptied"] == ["adPlacements", "playerAds", "adSlots"]
+          and r["present"] == ["adPlacements", "playerAds", "adSlots"]
+          and r["title"] == "테스트 영상" and r["hasStreaming"], r)
+    check("fetch /youtubei/v1/player (1.0.7): adBreakHeartbeatParams·adBreakParams 는 지우지 않고 그대로",
+          r["keepHb"] == "SECRET" and r["keepBp"] == {"x": 1}, r)
     check("fetch 새 응답: content-length 지움 · url 유지",
           r["cl"] is None and r["url"] == "https://m.youtube.com/youtubei/v1/player?prettyPrint=false", r)
 
     g = await page.evaluate("""async () => {
       const res = await fetch('https://m.youtube.com/youtubei/v1/get_watch?prettyPrint=false');
       const j = await res.json(); const pr = j.playerResponse || {}; const wn = j.watchNextResponse || {};
-      return { prAd: ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'].filter(k => k in pr),
-        wnAd: ['adSlots','adPlacements'].filter(k => k in wn), title: pr.videoDetails && pr.videoDetails.title,
+      const empty = (o, k) => Array.isArray(o[k]) && o[k].length === 0;
+      return { prEmpty: ['adPlacements','playerAds'].filter(k => empty(pr, k)),
+        prBp: pr.adBreakParams,
+        wnSlots: wn.adSlots, wnHasSlots: Object.prototype.hasOwnProperty.call(wn, 'adSlots'),
+        title: pr.videoDetails && pr.videoDetails.title,
         id: pr.videoDetails && pr.videoDetails.videoId, nextOk: wn.contents && wn.contents.x };
     }""")
-    check("fetch /get_watch: 중첩 playerResponse 안쪽 광고 칸까지 제거 · 정상 메타 유지",
-          g["prAd"] == [] and g["wnAd"] == [] and g["title"] == "다음 영상" and g["id"] == "NEXTVID1234" and g["nextOk"] == 1, g)
+    check("fetch /get_watch (1.0.7): 중첩 playerResponse·watchNextResponse 광고 목록 칸까지 빈 배열 [] · 정상 메타 유지",
+          g["prEmpty"] == ["adPlacements", "playerAds"] and g["prBp"] == {"x": 1}
+          and g["wnSlots"] == [] and g["wnHasSlots"]
+          and g["title"] == "다음 영상" and g["id"] == "NEXTVID1234" and g["nextOk"] == 1, g)
 
     n = await page.evaluate("""async () => {
       const res = await fetch('/youtubei/v1/next?prettyPrint=false'); const j = await res.json();
-      return Array.isArray(j.adSlots);
+      return Array.isArray(j.adSlots) ? j.adSlots.length : -1;
     }""")
-    check("fetch /youtubei/v1/next (대상 아님): 광고 칸을 건드리지 않고 그대로", n is True, n)
+    check("fetch /youtubei/v1/next (대상 아님): 광고 칸을 건드리지 않고 그대로 (빈 배열로도 안 바뀜)", n == 1, n)
 
     x = await page.evaluate("""() => new Promise(resolve => {
       const x = new XMLHttpRequest();
       x.open('GET', '/youtubei/v1/player?xhr=1');
       x.onload = () => {
         let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
-        resolve({ status: x.status, textHas: ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams']
-          .filter(k => x.responseText.indexOf('"' + k + '"') >= 0), title: j.videoDetails && j.videoDetails.title, len: x.responseText.length });
+        resolve({ status: x.status, title: j.videoDetails && j.videoDetails.title, len: x.responseText.length,
+          emptied: ['adPlacements','playerAds','adSlots'].filter(k => Array.isArray(j[k]) && j[k].length === 0),
+          hasHb: x.responseText.indexOf('"adBreakHeartbeatParams":"SECRET"') >= 0,
+          hasBp: x.responseText.indexOf('"adBreakParams":{"x":1}') >= 0 });
       };
       x.onerror = () => resolve({ err: 'xhr error' });
       x.send();
     })""")
-    check("XHR responseText: 광고 칸 제거 · 정상 메타 유지",
-          x.get("textHas") == [] and x.get("title") == "테스트 영상" and x.get("status") == 200, x)
+    check("XHR responseText (1.0.7): 광고 목록 칸은 [] · adBreakHeartbeatParams·adBreakParams 글 그대로 · 정상 메타 유지",
+          x.get("emptied") == ["adPlacements", "playerAds", "adSlots"] and x.get("hasHb") is True
+          and x.get("hasBp") is True and x.get("title") == "테스트 영상" and x.get("status") == 200, x)
 
     xj = await page.evaluate("""() => new Promise(resolve => {
       const x = new XMLHttpRequest(); x.open('GET', '/youtubei/v1/get_watch?xhr=json'); x.responseType = 'json';
       x.onload = () => {
         const r = x.response || {}; const pr = r.playerResponse || {};
-        resolve({ prAd: Object.keys(pr).filter(k => ['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'].indexOf(k) >= 0),
-          title: pr.videoDetails && pr.videoDetails.title, wn: r.watchNextResponse && r.watchNextResponse.adSlots });
+        const empty = (o, k) => Array.isArray(o[k]) && o[k].length === 0;
+        resolve({ prEmpty: ['adPlacements','playerAds'].filter(k => empty(pr, k)),
+          prBp: pr.adBreakParams, title: pr.videoDetails && pr.videoDetails.title,
+          wnSlots: r.watchNextResponse && r.watchNextResponse.adSlots });
       };
       x.onerror = () => resolve({ err: 'xhr error' }); x.send();
     })""")
-    check("XHR responseType=json: 중첩 playerResponse 광고 칸 제거",
-          xj.get("prAd") == [] and xj.get("title") == "다음 영상" and xj.get("wn") is None, xj)
+    check("XHR responseType=json (1.0.7): playerResponse·watchNextResponse 광고 목록 칸 빈 배열 · adBreakParams 그대로",
+          xj.get("prEmpty") == ["adPlacements", "playerAds"] and xj.get("prBp") == {"x": 1}
+          and xj.get("wnSlots") == [] and xj.get("title") == "다음 영상", xj)
 
     xn = await page.evaluate("""() => new Promise(resolve => {
       const x = new XMLHttpRequest(); x.open('GET', '/youtubei/v1/next?xhr=1');
@@ -2027,14 +2054,14 @@ async def test_yt_ad_scrub_data(browser):
     check("두 번 넣어도 한 번만 돎 (가드 __mybYtAdScrub · fetch 한 번만 셈)",
           after["fetch"] - before["fetch"] == 1 and dbl == 1 and after["scrubbed"] - before["scrubbed"] == 1,
           (before, after, dbl))
-    check("스크럽 횟수·칸 수 기록 (다음 광고 데이터 추출 로그용)",
-          after["scrubbed"] >= 5 and after["fields"] >= 15, after)
+    check("스크럽 횟수·칸 수 기록 (1.0.7: 빈 배열로 바꾼 칸만 셈 — 5번 · 15칸)",
+          after["scrubbed"] == 5 and after["fields"] == 15, after)
     tm = await page.evaluate("__mybYtAdScrubInfo().timings")
     check("지연 계측 timings (1.0.6): fetch 성공마다 kind·at·wall·netMs·textMs·scrubMs·bytes·fields",
           len(tm) == 3 and all(set(("kind", "at", "wall", "netMs", "textMs", "scrubMs", "bytes", "fields")) <= set(x)
                                for x in tm)
           and [x["kind"] for x in tm] == ["player", "get_watch", "player"]
-          and [x["fields"] for x in tm] == [5, 4, 5] and all(x["bytes"] > 0 for x in tm), tm)
+          and [x["fields"] for x in tm] == [3, 3, 3] and all(x["bytes"] > 0 for x in tm), tm)
     check("지연 계측 timings (1.0.6): 구간 시간은 0 이상 정수 ms · at 은 performance.now · wall 은 Date.now",
           all(isinstance(x["netMs"], int) and isinstance(x["textMs"], int) and isinstance(x["scrubMs"], int)
               and x["netMs"] >= 0 and x["textMs"] >= 0 and x["scrubMs"] >= 0
@@ -2045,9 +2072,30 @@ async def test_yt_ad_scrub_data(browser):
       return { n: t.length, kinds: t.map(x => x.kind), fields: t[t.length - 1].fields };
     }""")
     check("지연 계측 timings (1.0.6): 링 버퍼는 최근 20건만 남김",
-          capinfo["n"] == 20 and all(k == "player" for k in capinfo["kinds"]) and capinfo["fields"] == 5, capinfo)
+          capinfo["n"] == 20 and all(k == "player" for k in capinfo["kinds"]) and capinfo["fields"] == 3, capinfo)
     check("스크립트 오류 0건", not errs, errs)
     await ctx.close()
+
+    # 1.0.7 — 이미 빈 배열인 칸은 세지 않는다 · 배열이 아닌 값(null)은 [] 로 바꾼다 · 바꿀 칸이 없으면 원본 그대로
+    ctx3, page3 = await new_page(browser, {"/youtubei/v1/player": SCRUB_EMPTY_JSON,
+                                           "/youtubei/v1/get_watch": SCRUB_ALL_EMPTY_JSON, "youtube.com": YT_SCRUB_PAGE})
+    await page3.goto("https://m.youtube.com/watch?v=EMPTYVID1234")
+    e = await page3.evaluate("""async () => {
+      const j1 = await (await fetch('/youtubei/v1/player?e=1')).json();
+      const i1 = __mybYtAdScrubInfo();
+      const j2 = await (await fetch('/youtubei/v1/get_watch?e=2')).json();
+      const i2 = __mybYtAdScrubInfo();
+      return { a: j1.adPlacements, b: j1.playerAds, c: j1.adSlots, hb: j1.adBreakHeartbeatParams,
+        fields1: i1.timings[0].fields, scrubbed1: i1.scrubbed,
+        fields2: i2.timings[1].fields, scrubbed2: i2.scrubbed,
+        keep2: { a: j2.adPlacements, b: j2.playerAds, c: j2.adSlots, bp: j2.adBreakParams } };
+    }""")
+    check("1.0.7: 이미 빈 배열(adPlacements)은 그대로 두고 세지 않음 · null(adSlots)은 [] 로 · playerAds 도 []",
+          e["a"] == [] and e["b"] == [] and e["c"] == [] and e["hb"] == "KEEP" and e["fields1"] == 2, e)
+    check("1.0.7: 바꿀 칸이 없으면(이미 다 빈 배열) 원본 그대로 — scrubbed 안 늚 · adBreakParams 보존 · fields 0",
+          e["keep2"] == {"a": [], "b": [], "c": [], "bp": {"y": 2}} and e["fields2"] == 0
+          and e["scrubbed1"] == 1 and e["scrubbed2"] == 1, e)
+    await ctx3.close()
 
     # 다른 사이트에서는 아예 돌지 않는다 (호스트 확인)
     ctx2, page2 = await new_page(browser, {"example.com": YT_SCRUB_PAGE})

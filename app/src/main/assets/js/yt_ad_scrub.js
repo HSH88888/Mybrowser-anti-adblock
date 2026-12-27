@@ -2,9 +2,11 @@
 // - 광고 차단이 켜져 있을 때 유튜브 페이지(youtube.com·m.youtube.com 등)에만 앱이 넣는다.
 //   이 파일도 호스트를 다시 확인하고, 두 번 넣어도 한 번만 돈다(window.__mybYtAdScrub).
 // - ① window.fetch · XMLHttpRequest 가 받는 /youtubei/v1/player · /youtubei/v1/get_watch
-//   JSON 응답에서 광고 칸(adPlacements · playerAds · adSlots · adBreakHeartbeatParams · adBreakParams)을
-//   playerResponse 안쪽까지 지운다. JSON 이 아니거나 바꿀 것이 없으면 원래 응답을 그대로 돌려준다.
-//   새 Response 를 만들 때는 본문을 text 로 읽은 뒤라 content-length·content-encoding 헤더를 지운다.
+//   JSON 응답에서 광고 목록 칸(adPlacements · playerAds · adSlots)을 playerResponse 안쪽까지
+//   빈 배열 [] 로 바꾼다. adBreakHeartbeatParams · adBreakParams 는 1.0.7부터 건드리지 않는다
+//   (지우면 유튜브 모바일 플레이어 player-plasma 가 영상 시작을 붙잡고 17초쯤 멈춘다 — 실기기 로그).
+//   JSON 이 아니거나 바꿀 것이 없으면 원래 응답을 그대로 돌려준다.
+//   새 Response 를 만들 때는 본문을 text 로 읽은 뒤라 content-length·content-encoding·transfer-encoding 헤더를 지운다.
 // - ② 플레이어에 .ad-showing · .ad-interrupting 또는 보이는 .ytp-ad-player-overlay 가 있으면
 //   video 를 잠깐 음소거(광고가 끝나면 원래 muted 로 되돌림)하고, duration 이 유한하고 0보다 크면
 //   currentTime = duration 으로 넘기며, 보이는 건너뛰기·닫기 단추를 누른다.
@@ -16,12 +18,17 @@
 //   ② <video> 수명주기(loadstart·loadedmetadata·canplay·playing·waiting·stalled·emptied)를 document 캡처
 //      패시브 리스너로 듣고 { kind, at, rs, ns, ct, dur, paused, muted } 를 최근 25건(videoEvents)에 남긴다.
 //   둘 다 __mybYtAdScrubInfo().timings · .videoEvents 로 광고 데이터 추출(ytAd)에 그대로 실린다.
+// - 1.0.7 광고 칸을 지우지 않고 비운다 — adPlacements · playerAds · adSlots 는 [] 로 바꾸고
+//   (이미 빈 배열이면 그대로 두고 세지 않는다), adBreakHeartbeatParams · adBreakParams 는 건드리지 않는다.
 (function () {
   if (window.__mybYtAdScrub) return;
   window.__mybYtAdScrub = 1;
   if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;
 
-  var AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams', 'adBreakParams'];
+  // 1.0.7 — 광고 목록 칸은 빈 배열 [] 로 바꾸고, adBreakHeartbeatParams · adBreakParams 는 건드리지 않는다.
+  // (1.0.3~1.0.6 처럼 delete 하면 player-plasma 가 영상 시작 때 17초쯤 멈춘다)
+  var AD_EMPTY_KEYS = ['adPlacements', 'playerAds', 'adSlots'];
+  var AD_KEEP_KEYS = ['adBreakHeartbeatParams', 'adBreakParams'];
   var TARGET_RE = /\/youtubei\/v1\/(?:player|get_watch)(?:[/?#]|$)/;
   var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, skips: 0, seeks: 0, mutes: 0 };
 
@@ -45,7 +52,12 @@
     try { return TARGET_RE.test(String(u)); } catch (e) { return false; }
   }
 
-  // JSON 객체에서 광고 칸을 모두 지운다 (중첩 playerResponse 포함). 지운 칸 수를 돌려준다.
+  function isEmptyArray(v) {
+    return Object.prototype.toString.call(v) === '[object Array]' && v.length === 0;
+  }
+
+  // JSON 객체에서 광고 목록 칸을 빈 배열 [] 로 바꾼다 (중첩 playerResponse 포함).
+  // adBreakHeartbeatParams · adBreakParams(AD_KEEP_KEYS)는 손대지 않는다. 실제로 바꾼 칸 수를 돌려준다.
   function scrubObject(o, depth) {
     if (!o || typeof o !== 'object' || depth > 60) return 0;
     var n = 0, k;
@@ -53,11 +65,11 @@
       for (k = 0; k < o.length; k++) n += scrubObject(o[k], depth + 1);
       return n;
     }
-    for (var i = 0; i < AD_KEYS.length; i++) {
-      k = AD_KEYS[i];
-      if (Object.prototype.hasOwnProperty.call(o, k)) {
-        try { delete o[k]; n++; } catch (e) {}
-      }
+    for (var i = 0; i < AD_EMPTY_KEYS.length; i++) {
+      k = AD_EMPTY_KEYS[i];
+      if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+      if (isEmptyArray(o[k])) continue;   // 이미 빈 배열이면 그대로 — 세지 않는다
+      try { o[k] = []; n++; } catch (e) {}
     }
     for (k in o) {
       if (Object.prototype.hasOwnProperty.call(o, k)) n += scrubObject(o[k], depth + 1);
@@ -65,7 +77,7 @@
     return n;
   }
 
-  // JSON 글에서 광고 칸을 지운다. 바꿀 것이 없거나 JSON 이 아니면 null (부른 쪽이 원래 응답을 씀).
+  // JSON 글에서 광고 목록 칸을 비운다. 바꿀 것이 없거나 JSON 이 아니면 null (부른 쪽이 원래 응답을 씀).
   function scrubText(text) {
     if (typeof text !== 'string' || text.length < 2) return null;
     var t = text.replace(/^\s+/, '');

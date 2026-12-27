@@ -25,6 +25,7 @@
 - **전체화면·앱이 화면 밖(백그라운드 재생)일 때는 절대 새로고침하지 않는다** — 전체화면이 풀리고(2.0.52), 화면 밖 새로고침은 다시 재생되지 않아 멈춘다(2.0.53). 백그라운드 재생 중엔 `keep_visible.js`가 `document.hidden`을 늘 false로 속이므로 페이지 스스로는 화면 밖인지 모른다 → 앱이 `__mybYtAdBg`로 알려 준다.
 - 넘기는 동안 전체화면 안에 안내판 + [전체화면 나가기](2.0.53) — 넘기는 사이 유튜브 버튼이 사라져 빠져나갈 길이 없었다.
 - **1.0.5부터 자동 새로고침은 없다** — 첫 영상 1번·광고 새로고침(`yt_ad_reload.js`)을 모두 꺼서 페이지 새로고침 없이 순수 차단(`YtAdBlock`·`yt_ad_scrub.js`)만으로 동작한다. **스폰서 배너 새로고침은 다시 넣지 말 것**(2.0.44 — 영상마다 자막 카드 초기화).
+- **1.0.7 광고 칸 빈 배열 (17초 멈춤 수정)** — `yt_ad_scrub.js`는 `/youtubei/v1/player`·`get_watch` 의 `adPlacements`·`playerAds`·`adSlots` 를 `delete` 하지 않고 빈 배열 `[]` 로 바꾸고, `adBreakHeartbeatParams`·`adBreakParams` 는 건드리지 않는다(지우면 player-plasma 가 영상 시작을 붙잡고 17초쯤 멈춤 — 1.0.6 실기기 로그). 이미 `[]` 이면 세지 않는다.
 - **1.0.6 지연 계측** — `yt_ad_scrub.js`가 차단·스크럽·재생 동작을 바꾸지 않고 시간만 잰다: `timings`(최근 20건 fetch — `kind`·`at`·`wall`·`netMs`·`textMs`·`scrubMs`·`bytes`·`fields`) · `videoEvents`(최근 25건 `<video>` 수명주기 `loadstart`·`loadedmetadata`·`canplay`·`playing`·`waiting`·`stalled`·`emptied` — `rs`·`ns`·`ct`·`dur`·`paused`·`muted`). 둘 다 `__mybYtAdScrubInfo()`로 광고 데이터 추출 `ytAd`에 그대로 실린다.
 - **광고 새로고침 횟수 제한은 기본 꺼짐(무제한, 2.0.80)** — 무한 루프가 걱정될 때만 켜서 영상당 5번으로 통제한다. 스위치를 누르면 `AdBlock.applyAdLimit()`이 열린 탭에 바로 알리고(`__mybYtAdLimit`), 새 페이지에는 `pageScript`가 값을 넣는다. 제한 끔/켬을 전제로 한 새 코드를 넣을 때 둘 다 확인할 것.
 - 기본 자막 숨김은 `visibility:hidden`·`opacity:0` — `display:none` 금지(실시간 CC를 읽는 `textContent`가 비어 자막이 죽는다).

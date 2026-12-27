@@ -841,8 +841,8 @@ def check_adblock_thread_101():
           and "private static String readAsset(AssetManager assets, String name)" in ad)
     check("Rust JNI는 panic을 catch_unwind로 잡고 panic=abort를 쓰지 않는다",
           "catch_unwind" in lib_rs and 'panic = "abort"' not in cargo)
-    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle and '"1.0.6"' in gradle
-          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
+    check("버전 1.0.7 · versionCode 8", 'versionName "1.0.7"' in gradle
+          and re.search(r"\bversionCode\s+8\b", gradle) is not None)
 
 
 def check_ad_debug_export_102():
@@ -986,10 +986,12 @@ def check_yt_adblock_103():
     check("yt_ad_scrub.js: 중복 주입 가드 + 유튜브 호스트 확인",
           "if (window.__mybYtAdScrub) return;" in scrub and "window.__mybYtAdScrub = 1;" in scrub
           and r"if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;" in scrub)
-    check("yt_ad_scrub.js: /youtubei/v1/player · get_watch 만 · 광고 칸 5개 삭제(중첩 포함)",
+    check("yt_ad_scrub.js (1.0.7): /youtubei/v1/player · get_watch 만 · 광고 목록 칸 3개는 [] 로 · adBreak* 2개는 보존",
           "(?:player|get_watch)" in scrub
-          and "'adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams', 'adBreakParams'" in scrub
-          and "delete o[k]" in scrub)
+          and "var AD_EMPTY_KEYS = ['adPlacements', 'playerAds', 'adSlots'];" in scrub
+          and "var AD_KEEP_KEYS = ['adBreakHeartbeatParams', 'adBreakParams'];" in scrub
+          and "delete o[k]" not in scrub
+          and "o[k] = []; n++;" in scrub)
     check("yt_ad_scrub.js: fetch 응답 clone·헤더 정리·새 Response",
           "res.clone().text()" in scrub and "h.delete('content-length')" in scrub
           and "h.delete('content-encoding')" in scrub and "new Response(cleaned" in scrub)
@@ -1015,8 +1017,8 @@ def check_yt_adblock_103():
     check("웹 테스트 test_youtube.py 가 yt_ad_scrub.js 를 확인",
           'js("yt_ad_scrub.js")' in web and "test_yt_ad_scrub" in web)
     check("run_tests.py STATIC_ONLY_JAVA 에 YtAdBlock.java", '"YtAdBlock.java"' in runner)
-    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle
-          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
+    check("버전 1.0.7 · versionCode 8", 'versionName "1.0.7"' in gradle
+          and re.search(r"\bversionCode\s+8\b", gradle) is not None)
     check("README 에 1.0.3 설명", "1.0.3" in readme)
 
 
@@ -1091,8 +1093,8 @@ def check_yt_adblock_104():
           "YtAdBlock.isAdStatus" in chk and "YtAdBlock.isPageadId" in chk
           and "YtAdBlock.AD_STATUS_JS" in chk and "YtAdBlock.PAGEAD_ID_JSON" in chk
           and "YtAdBlock.corsHeaders" in chk and "measurement/follow_on/" in chk)
-    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle
-          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
+    check("버전 1.0.7 · versionCode 8", 'versionName "1.0.7"' in gradle
+          and re.search(r"\bversionCode\s+8\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.4 서로게이트 설명",
           "1.0.4" in readme and "ad_status.js" in readme and "서로게이트" in readme
           and "| **1.0.4** |" in docs_v and "1.0.4" in docs_map and "isAdStatus" in docs_map)
@@ -1153,8 +1155,8 @@ def check_yt_adblock_105():
     check("yt_ad_reload.js 자산·Js.YT_AD_RELOAD 읽기는 보존 (주입만 끔)",
           (ROOT / "app/src/main/assets/js/yt_ad_reload.js").exists()
           and 'read(c, "yt_ad_reload.js")' in js_java and "YT_AD_RELOAD" in js_java)
-    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle
-          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
+    check("버전 1.0.7 · versionCode 8", 'versionName "1.0.7"' in gradle
+          and re.search(r"\bversionCode\s+8\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.5 (첫 영상·yt_ad_reload 자동 새로고침 끔) 설명",
           "1.0.5" in readme and "yt_ad_reload" in readme and "| **1.0.5** |" in docs_v
           and "1.0.5" in docs_map)
@@ -1217,8 +1219,78 @@ def check_yt_adblock_106():
           "out.ytAd=window.__mybYtAdScrubInfo();" in exp and "JSON.stringify(out,null,1)" in exp)
     check("웹 테스트가 timings·videoEvents 기록을 확인",
           "__mybYtAdScrubInfo().timings" in web and "videoEvents" in web)
-    check("버전 1.0.6 · versionCode 7", 'versionName "1.0.6"' in gradle
-          and re.search(r"\bversionCode\s+7\b", gradle) is not None)
+    check("버전 1.0.7 · versionCode 8", 'versionName "1.0.7"' in gradle
+          and re.search(r"\bversionCode\s+8\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.6 지연 계측(timings) 설명",
           "1.0.6" in readme and "timings" in readme and "| **1.0.6** |" in docs_v
           and "1.0.6" in docs_map and "timings" in docs_map)
+
+
+def check_yt_adblock_107():
+    """1.0.7 — 유튜브 광고 칸을 지우지 않고 비운다 (delete → 빈 배열 [], adBreak* 보존) — 17초 멈춤 수정.
+
+    사용자 실기기 로그(2026-12-27 14:19, m.youtube.com, v1.0.6): 광고 차단 켜짐에서
+    get_watch(445KB, 스크럽 10ms) 뒤 video:loadstart(4,141ms) → video:loadedmetadata(21,269ms) 로 17초 멈춤,
+    videoplayback 요청 0건. 같은 영상·같은 망에서 광고 차단만 끄면 0초 시작(광고 7초 → 본 영상 바로).
+    → 네트워크·WebView·JS 속도가 아니라 player-plasma 가 광고 칸을 통째로 delete 한 것
+      (adBreakHeartbeatParams·adBreakParams 포함)이 원인.
+    사용자 선택(Option 1):
+    ① adPlacements·playerAds·adSlots 는 delete 하지 않고 빈 배열 [] 로 바꾼다 — 이미 [] 면 그대로·세지 않고,
+       배열이 아닌 값도 [] 로. 중첩 playerResponse·watchNextResponse·XHR responseType=json 포함.
+    ② adBreakHeartbeatParams·adBreakParams 는 건드리지 않는다(AD_KEEP_KEYS).
+    ③ fetch 새 Response 는 본문을 바꿨으므로 content-length·content-encoding·transfer-encoding 을 지운다(1.0.3부터 유지).
+    ④ timings·videoEvents 계측 유지 → 다음 v1.0.7 로그로 멈춤이 줄었는지 확인.
+    ⑤ YtAdBlock 서로게이트(ad.js·ad_status.js·pagead/id)·measurement/follow_on/ 차단·view. 0건 유지.
+       빈 메뉴 토글 M_YT_AD_NOTICE·M_YT_AD_LIMIT 는 범위 밖이라 그대로 둔다.
+    """
+    log("1.0.7 유튜브 광고 칸 빈 배열 스크럽 (delete → [] · adBreak* 보존)")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    scrub = (JS_DIR / "yt_ad_scrub.js").read_text(encoding="utf-8")
+    yt = (jd / "YtAdBlock.java").read_text(encoding="utf-8")
+    bw = (jd / "BrowserWebView.java").read_text(encoding="utf-8")
+    menu = (jd / "BrowserMenu.java").read_text(encoding="utf-8")
+    gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    docs_v = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    docs_map = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+    feat = (ROOT / "docs/features/youtube.md").read_text(encoding="utf-8")
+    site = (ROOT / "docs/sites/youtube.md").read_text(encoding="utf-8")
+    web = (ROOT / "tests/web/test_youtube.py").read_text(encoding="utf-8")
+
+    check("yt_ad_scrub.js (1.0.7): 광고 목록 칸 3개(AD_EMPTY_KEYS)만 [] 로 · adBreak* 2개(AD_KEEP_KEYS)는 보존 목록",
+          "var AD_EMPTY_KEYS = ['adPlacements', 'playerAds', 'adSlots'];" in scrub
+          and "var AD_KEEP_KEYS = ['adBreakHeartbeatParams', 'adBreakParams'];" in scrub)
+    check("yt_ad_scrub.js (1.0.7): delete o[k] 없음 · scrubObject 가 o[k] = [] 로 비운다",
+          "delete o[k]" not in scrub and "delete o[" not in scrub
+          and "try { o[k] = []; n++; } catch (e) {}" in scrub
+          and "for (var i = 0; i < AD_EMPTY_KEYS.length; i++) {" in scrub
+          and "if (!Object.prototype.hasOwnProperty.call(o, k)) continue;" in scrub)
+    check("yt_ad_scrub.js (1.0.7): 이미 빈 배열은 그대로 두고 세지 않는다 (isEmptyArray)",
+          "function isEmptyArray(v)" in scrub
+          and "return Object.prototype.toString.call(v) === '[object Array]' && v.length === 0;" in scrub
+          and "if (isEmptyArray(o[k])) continue;" in scrub)
+    check("yt_ad_scrub.js (1.0.7): adBreakHeartbeatParams·adBreakParams 를 지우거나 바꾸는 코드 없음",
+          "AD_KEEP_KEYS" in scrub and "adBreakHeartbeatParams" in scrub
+          and "o.adBreakHeartbeatParams" not in scrub and "o.adBreakParams" not in scrub)
+    check("yt_ad_scrub.js: fetch 새 Response 전 content-length·content-encoding·transfer-encoding 삭제 (그대로)",
+          "h.delete('content-length');" in scrub and "h.delete('content-encoding');" in scrub
+          and "h.delete('transfer-encoding');" in scrub and "new Response(cleaned" in scrub)
+    check("yt_ad_scrub.js: 1.0.6 지연 계측(timings·videoEvents) 유지",
+          "var TIMING_CAP = 20, VIDEO_CAP = 25;" in scrub
+          and "timings: timings.slice(), videoEvents: videoEvents.slice()" in scrub)
+    check("YtAdBlock: 서로게이트 3종(ad.js·ad_status.js·pagead/id)·measurement/follow_on/ 그대로",
+          'STUB_JS = "/* blocked */"' in yt and 'AD_STATUS_JS = "window.google_ad_status = 1;\\n"' in yt
+          and 'PAGEAD_ID_JSON = "{}"' in yt and "measurement/follow_on/" in yt)
+    body = method_body(bw, "shouldInterceptRequest") or ""
+    code = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    code = re.sub(r"//[^\n]*", "", code)
+    check("shouldInterceptRequest view. 0건 유지", re.search(r"\bview\s*\.", code) is None)
+    check("빈 메뉴 토글 M_YT_AD_NOTICE·M_YT_AD_LIMIT 유지 (1.0.7 범위 밖)",
+          "M_YT_AD_NOTICE" in menu and "M_YT_AD_LIMIT" in menu)
+    check("웹 테스트가 1.0.7 빈 배열·adBreak 보존·이미 빈 배열 안 셈을 확인",
+          "1.0.7:" in web and "SCRUB_EMPTY_JSON" in web and "adBreakHeartbeatParams" in web)
+    check("버전 1.0.7 · versionCode 8", 'versionName "1.0.7"' in gradle
+          and re.search(r"\bversionCode\s+8\b", gradle) is not None)
+    check("README·VERSIONS·MAP·features·sites 에 1.0.7 설명",
+          "1.0.7" in readme and "| **1.0.7** |" in docs_v and "1.0.7" in docs_map
+          and "1.0.7" in feat and "1.0.7" in site)
