@@ -841,8 +841,8 @@ def check_adblock_thread_101():
           and "private static String readAsset(AssetManager assets, String name)" in ad)
     check("Rust JNI는 panic을 catch_unwind로 잡고 panic=abort를 쓰지 않는다",
           "catch_unwind" in lib_rs and 'panic = "abort"' not in cargo)
-    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
-          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
 
 
 def check_ad_debug_export_102():
@@ -1042,8 +1042,8 @@ def check_yt_adblock_103():
     check("웹 테스트 test_youtube.py 가 yt_ad_scrub.js 를 확인",
           'js("yt_ad_scrub.js")' in web and "test_yt_ad_scrub" in web)
     check("run_tests.py STATIC_ONLY_JAVA 에 YtAdBlock.java", '"YtAdBlock.java"' in runner)
-    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
-          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
     check("README 에 1.0.3 설명", "1.0.3" in readme)
 
 
@@ -1118,8 +1118,8 @@ def check_yt_adblock_104():
           "YtAdBlock.isAdStatus" in chk and "YtAdBlock.isPageadId" in chk
           and "YtAdBlock.AD_STATUS_JS" in chk and "YtAdBlock.PAGEAD_ID_JSON" in chk
           and "YtAdBlock.corsHeaders" in chk and "measurement/follow_on/" in chk)
-    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
-          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.4 서로게이트 설명",
           "1.0.4" in readme and "ad_status.js" in readme and "서로게이트" in readme
           and "| **1.0.4** |" in docs_v and "1.0.4" in docs_map and "isAdStatus" in docs_map)
@@ -1180,8 +1180,8 @@ def check_yt_adblock_105():
     check("yt_ad_reload.js 자산·Js.YT_AD_RELOAD 읽기는 보존 (주입만 끔)",
           (ROOT / "app/src/main/assets/js/yt_ad_reload.js").exists()
           and 'read(c, "yt_ad_reload.js")' in js_java and "YT_AD_RELOAD" in js_java)
-    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
-          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.5 (첫 영상·yt_ad_reload 자동 새로고침 끔) 설명",
           "1.0.5" in readme and "yt_ad_reload" in readme and "| **1.0.5** |" in docs_v
           and "1.0.5" in docs_map)
@@ -1246,8 +1246,8 @@ def check_yt_adblock_106():
           "out.ytAd=window.__mybYtAdScrubInfo();" in exp and "JSON.stringify(out,null,1)" in exp)
     check("웹 테스트가 timings·videoEvents 기록을 확인",
           "__mybYtAdScrubInfo().timings" in web and "videoEvents" in web)
-    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
-          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.6 지연 계측(timings) 설명",
           "1.0.6" in readme and "timings" in readme and "| **1.0.6** |" in docs_v
           and "1.0.6" in docs_map and "timings" in docs_map)
@@ -1280,7 +1280,7 @@ def check_yt_adblock_107():
     check("yt_ad_scrub.js (1.0.9): scrubMode proactive-request+no_ads · reqPatched·reqErrors·initialPruned·scrubbed·fields 를 __mybYtAdScrubInfo 에 표시",
           "var SCRUB_MODE = 'proactive-request+no_ads';" in scrub and "scrubMode: SCRUB_MODE," in scrub
           and "reqPatched: stats.reqPatched, reqErrors: stats.reqErrors, initialPruned: stats.initialPruned," in scrub
-          and "var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, reqPatched: 0, reqErrors: 0, initialPruned: 0, skips: 0, seeks: 0, mutes: 0 };" in scrub)
+          and "var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, reqPatched: 0, reqErrors: 0, initialPruned: 0, skips: 0, seeks: 0, mutes: 0, muteCleared: 0 };" in scrub)
     check("yt_ad_scrub.js (1.0.9): 1.0.6 지연 계측(timings·videoEvents) 유지",
           "var TIMING_CAP = 20, VIDEO_CAP = 25;" in scrub
           and "timings: timings.slice(), videoEvents: videoEvents.slice()" in scrub)
@@ -1301,8 +1301,8 @@ def check_yt_adblock_107():
     check("웹 테스트가 1.0.9 no_ads 키 이름 치환(원본 글에서 키만 바뀐 글)을 확인",
           "1.0.9" in web and "no_ads" in web and "SCRUB_PLAYER_JSON" in web
           and "_scrub_expected(SCRUB_PLAYER_JSON)" in web and "_scrub_expected(SCRUB_WATCH_JSON)" in web)
-    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
-          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
     check("VERSIONS 에 1.0.7·1.0.8·1.0.9 이력", "| **1.0.7** |" in docs_v and "| **1.0.8** |" in docs_v and "| **1.0.9** |" in docs_v)
 
 
@@ -1394,8 +1394,8 @@ def check_yt_adblock_108():
           "core.check_yt_adblock_108()" in static and '"YtAdBlock.java"' in runner)
 
     # ---- 버전·문서
-    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
-          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
     check("README·VERSIONS·MAP·features·sites 에 1.0.8(2안) 설명",
           "1.0.8" in readme and "| **1.0.8** |" in docs_v and "1.0.8" in docs_map
           and "1.0.8" in feat and "1.0.8" in site)
@@ -1544,8 +1544,127 @@ def check_yt_adblock_109():
     check("정적 검사 check_yt_adblock_109 등록", "core.check_yt_adblock_109()" in statics)
 
     # ---- 버전·문서
-    check("버전 1.0.9 · versionCode 10", 'versionName "1.0.9"' in gradle
-          and re.search(r"\bversionCode\s+10\b", gradle) is not None)
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
     check("README·VERSIONS·MAP·features·sites 에 1.0.9 설명",
           "1.0.9" in readme and "| **1.0.9** |" in docs_v and "1.0.9" in docs_map
           and "1.0.9" in feat and "1.0.9" in site and "eAFgAQ" in readme and "no_ads" in docs_v)
+
+
+def check_yt_adblock_110():
+    """1.0.10 — 소리 복원: eAFgAQ 무음 미리보기 컨텍스트가 남긴 muteOnStart:true 를 패치한 영상만 되돌린다.
+
+    1.0.9 실기기 로그(2026-12-27): 광고 0건(ad.js·api/stats/ads·ytcs/adview 0건) · 1번 영상 0.19초 /
+    2번 영상 0.09초 즉시 재생 성공 · 단 2번째 영상부터 video:loadstart→playing 내내 muted:true.
+    원인: params eAFgAQ 는 유튜브가 무음 미리보기에도 쓰는 무광고 컨텍스트라 서버가 응답의
+    playerConfig.audioConfig.muteOnStart: true 를 내려보낸다(brave-youtube-fix 문서와 일치).
+    ① 패치한 videoId 기억 — params eAFgAQ 를 건 요청 본문의 videoId(최상위 videoId 또는 playerRequest.videoId)를
+       최근 30개 링 버퍼(patchedVids)에 기록.
+    ② muteOnStart: true → false (patchedVids 에 있는 영상만) — /youtubei/v1/player·/get_watch 응답 글에서 응답 안
+       videoDetails.videoId 가 patchedVids 와 맞을 때만 "muteOnStart": true → "muteOnStart":false.
+       응답 객체(XHR responseType=json · JSON.parse 훅 · ytInitialPlayerResponse)도 같은 조건으로
+       playerConfig.audioConfig.muteOnStart = false. patchedVids 에 없는 미리보기·호버 프리뷰 영상은 그대로.
+       실패하면 원본 그대로(fail-safe).
+    ③ 계측 — stats.muteCleared → __mybYtAdScrubInfo().muteCleared · patchedVidCount.
+    ④ 1.0.9 기능(요청 eAFgAQ·appInstallData 삭제·lactMilliseconds 보존·쇼츠 제외·no_ads 키 치환·adBreak* 보존·
+       ytInitialPlayerResponse 정리·스킵 최후 안전망·Java 무변경)은 그대로 · versionName 1.0.10 · versionCode 11.
+    """
+    log("1.0.10 소리 복원 — patchedVids 최근 30개 · muteOnStart:true→false(패치한 영상만) · JSON.parse 훅 · muteCleared 계측")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    scrub = (JS_DIR / "yt_ad_scrub.js").read_text(encoding="utf-8")
+    scrub_code = "\n".join(l for l in scrub.split("\n") if not l.strip().startswith("//"))
+    bw = (jd / "BrowserWebView.java").read_text(encoding="utf-8")
+    menu = (jd / "BrowserMenu.java").read_text(encoding="utf-8")
+    exp = (jd / "AdDebugExport.java").read_text(encoding="utf-8")
+    gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    docs_v = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    docs_map = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+    feat = (ROOT / "docs/features/youtube.md").read_text(encoding="utf-8")
+    site = (ROOT / "docs/sites/youtube.md").read_text(encoding="utf-8")
+    web = (ROOT / "tests/web/test_youtube.py").read_text(encoding="utf-8")
+    statics = (ROOT / "tests/static_checks.py").read_text(encoding="utf-8")
+
+    # ---- ① 패치한 videoId 기억 (최근 30개)
+    check("yt_ad_scrub.js (1.0.10): patchedVids 최근 30개 링 버퍼 · reqVideoId(최상위 videoId 또는 playerRequest.videoId)",
+          "var PATCHED_VID_CAP = 30, patchedVids = [];" in scrub_code
+          and "function reqVideoId(o)" in scrub_code
+          and "if (typeof o.videoId === 'string' && o.videoId) return o.videoId;" in scrub_code
+          and "typeof o.playerRequest.videoId === 'string' && o.playerRequest.videoId" in scrub_code
+          and "function rememberPatchedVid(vid)" in scrub_code
+          and "if (patchedVids.length > PATCHED_VID_CAP) patchedVids.shift();" in scrub_code
+          and "function isPatchedVid(vid)" in scrub_code)
+    check("yt_ad_scrub.js (1.0.10): 요청을 실제로 바꾼 뒤(n>0)에만 rememberPatchedVid — 쇼츠·미패치 요청은 기록 안 함",
+          "if (!n) return null;\n    try { rememberPatchedVid(reqVideoId(o)); } catch (e) {}" in scrub_code
+          and scrub_code.count("rememberPatchedVid(") == 2)
+
+    # ---- ② muteOnStart: true → false (패치한 영상만)
+    check("yt_ad_scrub.js (1.0.10): 응답 글에서 videoDetails.videoId 가 patchedVids 와 맞을 때만 \"muteOnStart\": true → false",
+          "function responseVideoIds(text)" in scrub_code
+          and "function textHasPatchedVid(text)" in scrub_code
+          and "function fixMuteText(text)" in scrub_code
+          and 'if (!/"muteOnStart"\\s*:\\s*true/.test(text)) return null;' in scrub_code
+          and "text.replace(/\"muteOnStart\"\\s*:\\s*true/g, function () { n++; return '\"muteOnStart\":false'; })" in scrub_code
+          and "if (!textHasPatchedVid(text)) return null;" in scrub_code
+          and "stats.muteCleared += n;" in scrub_code)
+    check("yt_ad_scrub.js (1.0.10): scrubText 가 no_ads 키 치환과 함께 fixMuteText 를 적용 · 바꾼 것이 없으면 null(fail-safe)",
+          "try { mute = fixMuteText(out); } catch (e) { mute = null; }" in scrub_code
+          and "if (mute) out = mute.text;" in scrub_code
+          and "if (!n && !mute) return null;" in scrub_code
+          and "if (n) { stats.scrubbed++; stats.fields += n; }" in scrub_code)
+    check("yt_ad_scrub.js (1.0.10): 객체 경로 — fixMutePlayerObject(videoDetails.videoId 가 patchedVids · audioConfig.muteOnStart===true → false)",
+          "function fixMutePlayerObject(p)" in scrub_code
+          and "vd && typeof vd === 'object' && isPatchedVid(vd.videoId)" in scrub_code
+          and "ac && typeof ac === 'object' && ac.muteOnStart === true" in scrub_code
+          and "ac.muteOnStart = false;" in scrub_code
+          and "function fixMuteObject(o, depth)" in scrub_code)
+    check("yt_ad_scrub.js (1.0.10): XHR responseType=json · ytInitialPlayerResponse(pruneInitial) · JSON.parse 훅 세 경로 모두 같은 조건",
+          "var m = fixMuteObject(raw, 0);" in scrub_code
+          and "if (m) stats.muteCleared += m;" in scrub_code
+          and "try { var mc = fixMutePlayerObject(o); if (mc) stats.muteCleared += mc; } catch (e) {}" in scrub_code
+          and "function looksLikePlayerResponse(o)" in scrub_code
+          and "function wrapJsonParse()" in scrub_code
+          and "window.JSON.parse = function (str, reviver)" in scrub_code
+          and "if (patchedVids.length && looksLikePlayerResponse(out))" in scrub_code
+          and "wrapJsonParse();" in scrub_code)
+    check("yt_ad_scrub.js (1.0.10): 미리보기·호버 프리뷰 영상은 patchedVids 에 없으므로 그대로 (isPatchedVid 체크 없이는 절대 안 바꿈)",
+          "if (typeof vid !== 'string' || !vid) return false;" in scrub_code
+          and scrub_code.count("isPatchedVid(") >= 3)
+
+    # ---- ③ 계측
+    check("yt_ad_scrub.js (1.0.10): stats.muteCleared · __mybYtAdScrubInfo().muteCleared · patchedVidCount (AdDebugExport 가 그대로 직렬화)",
+          "muteCleared: 0 };" in scrub_code
+          and "muteCleared: stats.muteCleared, patchedVidCount: patchedVids.length," in scrub_code
+          and "out.ytAd=window.__mybYtAdScrubInfo();" in exp)
+
+    # ---- ④ 1.0.9 보존 확인 (상세는 103·106·107·109)
+    check("yt_ad_scrub.js (1.0.10): 1.0.9 요청 eAFgAQ·appInstallData 삭제·lactMilliseconds 미수정·no_ads 키 치환·adBreak* 보존 그대로",
+          "var SCRUB_MODE = 'proactive-request+no_ads';" in scrub_code
+          and "var ADS_PARAMS = 'eAFgAQ';" in scrub_code
+          and "delete o.context.client.configInfo.appInstallData;" in scrub_code
+          and "lactMilliseconds" not in scrub_code
+          and "adBreak" not in scrub_code
+          and "JSON.parse(text)" not in scrub_code
+          and "ad-showing" in scrub and "var target = Math.max(0, d - 0.1);" in scrub)
+    body = method_body(bw, "shouldInterceptRequest") or ""
+    check("1.0.10 Java 무변경 확인 — shouldInterceptRequest view. 0건 · M_YT_AD_NOTICE·M_YT_AD_LIMIT 유지",
+          re.search(r"\bview\s*\.", re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", body, flags=re.S))) is None
+          and "YtAdBlock.REASON_AD_SCRIPT_PASS" in body
+          and "M_YT_AD_NOTICE" in menu and "M_YT_AD_LIMIT" in menu)
+
+    # ---- 웹 테스트
+    check("웹 테스트 1.0.10 — patchedVids 기록 · 패치한 영상 muteOnStart:true→false · 미패치 미리보기 보존 · get_watch/JSON.parse/XHR json 경로 · 링 30개",
+          "test_yt_ad_scrub_unmute" in web and '"muteOnStart"' in web and "muteCleared" in web
+          and "patchedVidCount" in web and "MUTEPLAY01" in web and "PREVIEW001" in web
+          and "RINGVID" in web and "JSON.parse" in web)
+    check("정적 검사 check_yt_adblock_110 등록", "core.check_yt_adblock_110()" in statics)
+
+    # ---- 버전·문서
+    check("버전 1.0.10 · versionCode 11", 'versionName "1.0.10"' in gradle
+          and re.search(r"\bversionCode\s+11\b", gradle) is not None)
+    check("README·VERSIONS·MAP·features·sites 에 1.0.10 소리 복원(muteOnStart·muteCleared) 설명",
+          "1.0.10" in readme and "| **1.0.10** |" in docs_v and "1.0.10" in docs_map
+          and "1.0.10" in feat and "1.0.10" in site
+          and "muteOnStart" in readme and "muteCleared" in readme
+          and "muteOnStart" in docs_v and "muteOnStart" in docs_map
+          and "muteOnStart" in feat and "muteOnStart" in site)

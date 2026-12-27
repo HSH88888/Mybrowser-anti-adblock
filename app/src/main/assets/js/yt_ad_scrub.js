@@ -1,4 +1,4 @@
-// 유튜브 무광고(광고 0개 배정) 요청·응답 스크럽 + 즉시 넘기기 안전망 (1.0.9) — AdBlock.java가 유튜브 페이지에만 넣는다.
+// 유튜브 무광고(광고 0개 배정) 요청·응답 스크럽 + 소리 복원 + 즉시 넘기기 안전망 (1.0.10) — AdBlock.java가 유튜브 페이지에만 넣는다.
 // - 광고 차단이 켜져 있을 때 유튜브 페이지(youtube.com·m.youtube.com 등)에만 앱이 넣는다.
 //   이 파일도 호스트를 다시 확인하고, 두 번 넣어도 한 번만 돈다(window.__mybYtAdScrub).
 // - 1.0.9 — 브레이브·애드가드식 근본 무광고: 광고를 "지워서" 재생하지 않는 대신, 서버가 처음부터 광고를 배정하지 않게 한다.
@@ -21,6 +21,16 @@
 //      임시 음소거(끝나면 원래 muted 복원) · currentTime = Math.max(0, duration - 0.1) · 임시 16배속(끝나면 원래 값 복원) ·
 //      보이는 건너뛰기·닫기 단추 클릭(같은 단추만 400ms 잠금) · 광고 중에만 100ms 폴링은 그대로 둔다.
 //      광고가 0개 배정되면 발동하지 않는다.
+// - 1.0.10 소리 복원 — eAFgAQ 는 유튜브가 무음 미리보기에도 쓰는 무광고 컨텍스트라, 서버가 응답의
+//   playerConfig.audioConfig.muteOnStart: true 를 내려보내 1.0.9 실기기에서 2번째 영상부터 무음으로 시작했다.
+//   ① 패치한 videoId 기억 — 요청 레벨에서 params = eAFgAQ 를 건 요청 본문의 videoId(최상위 videoId 또는
+//      playerRequest.videoId)를 최근 30개 링 버퍼(patchedVids)에 기록한다.
+//   ② muteOnStart: true → false (patchedVids 에 있는 영상만) — /youtubei/v1/player · /get_watch 응답 글에서
+//      응답 안 videoDetails.videoId 가 patchedVids 와 맞을 때만 "muteOnStart": true 를 "muteOnStart":false 로 바꾼다.
+//      응답 객체(XHR responseType=json · JSON.parse 훅 · ytInitialPlayerResponse)도 같은 조건으로
+//      playerConfig.audioConfig.muteOnStart 를 false 로 되돌린다. patchedVids 에 없는 미리보기·호버 프리뷰 영상은
+//      그대로 둔다(무음 유지). 실패하면 원본 그대로(fail-safe).
+//   ③ 계측 — 되돌린 횟수는 stats.muteCleared → __mybYtAdScrubInfo().muteCleared · patchedVidCount.
 // - 1.0.6 지연 계측 — fetch 한 건마다 { kind, at, wall, netMs, textMs, scrubMs, bytes, fields } 를
 //   최근 20건 링 버퍼(timings)에 남긴다(1.0.9부터 본문을 다시 읽어 키 이름을 바꾸므로 textMs·scrubMs·bytes·fields 를 잰다).
 //   ② <video> 수명주기(loadstart·loadedmetadata·canplay·playing·waiting·stalled·emptied)는 document 캡처 패시브
@@ -37,7 +47,8 @@
   var TARGET_RE = /\/youtubei\/v1\/(?:player|get_watch)(?:[/?#]|$)/;
   var AD_KEYS = ['adPlacements', 'playerAds', 'adSlots'];
   var OBJ_RENAME = [['adPlacements', 'no_ads'], ['adSlots', 'no_ads_slots'], ['playerAds', 'no_ads_player']];
-  var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, reqPatched: 0, reqErrors: 0, initialPruned: 0, skips: 0, seeks: 0, mutes: 0 };
+  var stats = { fetch: 0, xhr: 0, scrubbed: 0, fields: 0, reqPatched: 0, reqErrors: 0, initialPruned: 0, skips: 0, seeks: 0, mutes: 0, muteCleared: 0 };
+  var PATCHED_VID_CAP = 30, patchedVids = [];   // 1.0.10 — eAFgAQ 로 바꾼 요청의 videoId 최근 30개
 
   // 1.0.6 지연 계측 링 버퍼 (최근 것만 — 메모리 작게, 동작은 건드리지 않음)
   var TIMING_CAP = 20, VIDEO_CAP = 25;
@@ -61,6 +72,35 @@
 
   function hasOwn(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function isArr(o) { return Object.prototype.toString.call(o) === '[object Array]'; }
+
+  // ---------------------------------------------------------------- 1.0.10 패치한 영상 기억 (최근 30개)
+  // params = eAFgAQ 를 건 영상의 videoId 만 기억한다 — 응답의 muteOnStart: true 는 이 영상들에만 되돌린다
+  // (패치하지 않은 미리보기·호버 프리뷰 영상의 muteOnStart: true 는 절대 건드리지 않는다).
+  function reqVideoId(o) {
+    try {
+      if (typeof o.videoId === 'string' && o.videoId) return o.videoId;
+      if (o.playerRequest && typeof o.playerRequest === 'object'
+          && typeof o.playerRequest.videoId === 'string' && o.playerRequest.videoId) return o.playerRequest.videoId;
+    } catch (e) {}
+    return '';
+  }
+
+  function rememberPatchedVid(vid) {
+    if (typeof vid !== 'string' || !vid) return;
+    for (var i = 0; i < patchedVids.length; i++) {
+      if (patchedVids[i] === vid) { patchedVids.splice(i, 1); break; }
+    }
+    patchedVids.push(vid);
+    if (patchedVids.length > PATCHED_VID_CAP) patchedVids.shift();
+  }
+
+  function isPatchedVid(vid) {
+    if (typeof vid !== 'string' || !vid) return false;
+    for (var i = 0; i < patchedVids.length; i++) {
+      if (patchedVids[i] === vid) return true;
+    }
+    return false;
+  }
 
   // ---------------------------------------------------------------- ① 요청(Request) 레벨 (1.0.9)
   // 쇼츠 요청인가 — 쇼츠 URL(/shorts/<id> 또는 /shorts/)이나 본문의 isShorts·videoId 맥락으로 판별한다.
@@ -141,6 +181,7 @@
     var n = 0;
     try { n = patchReqObject(o); } catch (e) { stats.reqErrors++; return null; }
     if (!n) return null;
+    try { rememberPatchedVid(reqVideoId(o)); } catch (e) {}
     var out;
     try { out = JSON.stringify(o); } catch (e) { stats.reqErrors++; return null; }
     stats.reqPatched++;
@@ -225,10 +266,77 @@
     window.Request = WrappedRequest;
   }
 
+  // ---------------------------------------------------------------- ①' muteOnStart 복원 (1.0.10)
+  // eAFgAQ 는 유튜브가 무음 미리보기에도 쓰는 무광고 컨텍스트라, 서버가 응답의
+  // playerConfig.audioConfig.muteOnStart: true 를 내려보낸다. 패치한 영상(patchedVids)일 때만 false 로 되돌린다.
+  // 응답 글에서 플레이 중 영상의 videoDetails.videoId 를 찾는다 — patchedVids 에 없으면 건드리지 않는다.
+  function responseVideoIds(text) {
+    var ids = [];
+    var key = '"videoDetails"';
+    var pos = 0, idx;
+    while ((idx = text.indexOf(key, pos)) >= 0) {
+      pos = idx + key.length;
+      var seg = text.slice(pos, pos + 600);
+      if (!/^\s*:\s*\{/.test(seg)) continue;
+      var m = /"videoId"\s*:\s*"([^"]+)"/.exec(seg);
+      if (m) ids.push(m[1]);
+    }
+    return ids;
+  }
+
+  function textHasPatchedVid(text) {
+    var ids = responseVideoIds(text);
+    for (var i = 0; i < ids.length; i++) {
+      if (isPatchedVid(ids[i])) return true;
+    }
+    return false;
+  }
+
+  function fixMuteText(text) {
+    if (typeof text !== 'string' || text.indexOf('muteOnStart') < 0) return null;
+    if (!/"muteOnStart"\s*:\s*true/.test(text)) return null;
+    try { if (!textHasPatchedVid(text)) return null; } catch (e) { return null; }
+    var n = 0;
+    var out = text.replace(/"muteOnStart"\s*:\s*true/g, function () { n++; return '"muteOnStart":false'; });
+    if (!n) return null;
+    stats.muteCleared += n;
+    return { text: out, n: n };
+  }
+
+  // 응답 객체(XHR responseType=json · JSON.parse 훅 · ytInitialPlayerResponse) 쪽 — videoDetails.videoId 가
+  // patchedVids 에 있고 playerConfig.audioConfig.muteOnStart === true 일 때만 false 로 되돌린다.
+  function fixMutePlayerObject(p) {
+    if (!p || typeof p !== 'object') return 0;
+    try {
+      var vd = p.videoDetails;
+      var pc = p.playerConfig;
+      var ac = pc && pc.audioConfig;
+      if (vd && typeof vd === 'object' && isPatchedVid(vd.videoId)
+          && ac && typeof ac === 'object' && ac.muteOnStart === true) {
+        ac.muteOnStart = false;
+        return 1;
+      }
+    } catch (e) {}
+    return 0;
+  }
+
+  function fixMuteObject(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 4) return 0;
+    var n = 0, i;
+    if (isArr(o)) {
+      for (i = 0; i < o.length && i < 10; i++) n += fixMuteObject(o[i], depth + 1);
+      return n;
+    }
+    n += fixMutePlayerObject(o);
+    if (hasOwn(o, 'playerResponse')) n += fixMuteObject(o.playerResponse, depth + 1);
+    if (hasOwn(o, 'player')) n += fixMuteObject(o.player, depth + 1);
+    return n;
+  }
+
   // ---------------------------------------------------------------- ② 응답 no_ads 키 이름 치환 (1.0.9)
   // uBO trusted-replace-fetch-response 방식 — 응답 JSON 글에서 광고 목록 키 "이름만" 바꾼다.
   // JSON.parse·재직렬화를 하지 않아 588KB 응답도 빠르고 구조를 깨뜨리지 않는다. adBreak* 는 그대로.
-  // 바꾼 것이 없으면 null.
+  // 1.0.10 — 같은 응답 글에서 패치한 영상의 muteOnStart: true 도 false 로 되돌린다. 바꾼 것이 없으면 null.
   function scrubText(text) {
     if (typeof text !== 'string' || text.length < 2) return null;
     var n = 0;
@@ -236,9 +344,11 @@
       .replace(/"adPlacements"\s*:/g, function () { n++; return '"no_ads":'; })
       .replace(/"adSlots"\s*:/g, function () { n++; return '"no_ads_slots":'; })
       .replace(/"playerAds"\s*:/g, function () { n++; return '"no_ads_player":'; });
-    if (!n) return null;
-    stats.scrubbed++;
-    stats.fields += n;
+    var mute = null;
+    try { mute = fixMuteText(out); } catch (e) { mute = null; }
+    if (mute) out = mute.text;
+    if (!n && !mute) return null;
+    if (n) { stats.scrubbed++; stats.fields += n; }
     return { text: out, fields: n };
   }
 
@@ -365,6 +475,8 @@
             if (rt === 'json' && raw && typeof raw === 'object') {
               var n = scrubObject(raw, 0);
               if (n) { stats.scrubbed++; stats.fields += n; }
+              var m = fixMuteObject(raw, 0);
+              if (m) stats.muteCleared += m;
               return raw;
             }
             return raw;
@@ -422,6 +534,7 @@
       if (!hasOwn(o, k) || o[k] === undefined) continue;
       try { o[k] = undefined; n++; } catch (e) {}
     }
+    try { var mc = fixMutePlayerObject(o); if (mc) stats.muteCleared += mc; } catch (e) {}
     for (k in o) {
       if (hasOwn(o, k) && o[k] && typeof o[k] === 'object') n += pruneInitial(o[k], depth + 1);
     }
@@ -445,6 +558,34 @@
         }
       });
     } catch (e) {}
+  }
+
+  // ---------------------------------------------------------------- JSON.parse 훅 (1.0.10)
+  // 페이지가 응답 글을 JSON.parse 로 파싱하는 경로(get_watch·SPA 전환 등) — 패치한 영상(patchedVids)의
+  // 플레이어 응답 객체에만 동작한다. 미리보기·다른 JSON 은 건드리지 않는다.
+  function looksLikePlayerResponse(o) {
+    if (!o || typeof o !== 'object') return false;
+    if (isArr(o)) {
+      if (o.length > 10) return false;
+      for (var i = 0; i < o.length; i++) { if (looksLikePlayerResponse(o[i])) return true; }
+      return false;
+    }
+    return !!(o.playerResponse || o.playerConfig || hasOwn(o, 'videoDetails'));
+  }
+
+  function wrapJsonParse() {
+    if (!window.JSON || typeof window.JSON.parse !== 'function') return;
+    var origParse = window.JSON.parse;
+    window.JSON.parse = function (str, reviver) {
+      var out = arguments.length > 1 ? origParse.call(window.JSON, str, reviver) : origParse.call(window.JSON, str);
+      try {
+        if (patchedVids.length && looksLikePlayerResponse(out)) {
+          var m = fixMuteObject(out, 0);
+          if (m) stats.muteCleared += m;
+        }
+      } catch (e) {}
+      return out;
+    };
   }
 
   // ---------------------------------------------------------------- DOM 즉시 넘기기 (최후 안전망)
@@ -621,6 +762,7 @@
   wrapRequest();
   wrapFetch();
   wrapXhr();
+  wrapJsonParse();
   startObserver();
   listenVideoEvents();
 
@@ -631,6 +773,7 @@
       scrubMode: SCRUB_MODE,
       fetch: stats.fetch, xhr: stats.xhr, scrubbed: stats.scrubbed, fields: stats.fields,
       reqPatched: stats.reqPatched, reqErrors: stats.reqErrors, initialPruned: stats.initialPruned,
+      muteCleared: stats.muteCleared, patchedVidCount: patchedVids.length,
       skips: stats.skips, adSkipCount: stats.skips, seeks: stats.seeks, mutes: stats.mutes,
       timer: !!adTimer, adNow: adActive(),
       timings: timings.slice(), videoEvents: videoEvents.slice()

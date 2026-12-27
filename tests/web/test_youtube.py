@@ -2499,9 +2499,276 @@ async def test_yt_ad_scrub_dom(browser):
     await ctx5.close()
 
 
+
+# 1.0.10 — eAFgAQ 응답의 playerConfig.audioConfig.muteOnStart: true (유튜브 무음 미리보기 컨텍스트와 같음)
+SCRUB_MUTE_PLAYER_JSON = json.dumps({
+    "playabilityStatus": {"status": "OK"},
+    "videoDetails": {"videoId": "MUTEPLAY01", "title": "무음 시작 영상"},
+    "playerConfig": {"audioConfig": {"loudnessDb": -3.2, "muteOnStart": True}},
+    "streamingData": {"formats": [{"itag": 18}]},
+    "adPlacements": [{"adPlacementRenderer": {}}],
+    "adBreakParams": {"x": 1},
+}, ensure_ascii=False)
+SCRUB_MUTE_WATCH_JSON = json.dumps({
+    "responseContext": {"ok": 1},
+    "playerResponse": {
+        "videoDetails": {"videoId": "MUTENEXT01", "title": "다음 영상"},
+        "playerConfig": {"audioConfig": {"loudnessDb": -4.1, "muteOnStart": True}},
+        "adPlacements": [{"a": 1}],
+    },
+    "watchNextResponse": {"contents": {"x": 1}},
+}, ensure_ascii=False)
+SCRUB_MUTE_WATCH_WS = SCRUB_MUTE_WATCH_JSON.replace('"muteOnStart": true', '"muteOnStart" :  true')
+SCRUB_MUTE_OTHER_JSON = json.dumps({
+    "responseContext": {"ok": 1},
+    "playerResponse": {
+        "videoDetails": {"videoId": "OTHERVID999", "title": "패치하지 않은 영상"},
+        "playerConfig": {"audioConfig": {"muteOnStart": True}},
+    },
+}, ensure_ascii=False)
+SCRUB_MUTE_PREVIEW_JSON = json.dumps({
+    "playabilityStatus": {"status": "OK"},
+    "videoDetails": {"videoId": "PREVIEW001", "title": "미리보기 영상"},
+    "playerConfig": {"audioConfig": {"muteOnStart": True}},
+    "streamingData": {"formats": [{"itag": 18}]},
+}, ensure_ascii=False)
+SCRUB_NOMUTE_JSON = json.dumps({
+    "videoDetails": {"videoId": "MUTEPLAY01", "title": "muteOnStart 없는 응답"},
+    "playerConfig": {"audioConfig": {"loudnessDb": -1}},
+}, ensure_ascii=False)
+
+
+async def test_yt_ad_scrub_unmute(browser):
+    log("유튜브 소리 복원 — patchedVids 최근 30개 · 패치한 영상만 muteOnStart:true→false · 미리보기 보존 · get_watch/JSON.parse/XHR json (yt_ad_scrub.js · 1.0.10)")
+    pages = {
+        "/youtubei/v1/player?preview=1": SCRUB_MUTE_PREVIEW_JSON,
+        "/youtubei/v1/player?nomute=1": SCRUB_NOMUTE_JSON,
+        "/youtubei/v1/player": SCRUB_MUTE_PLAYER_JSON,
+        "/youtubei/v1/get_watch?ws=1": SCRUB_MUTE_WATCH_WS,
+        "/youtubei/v1/get_watch?unpatched=1": SCRUB_MUTE_OTHER_JSON,
+        "/youtubei/v1/get_watch?xhrjson=other": SCRUB_MUTE_OTHER_JSON,
+        "/youtubei/v1/get_watch?xhrjson=1": SCRUB_MUTE_WATCH_JSON,
+        "/youtubei/v1/get_watch": SCRUB_MUTE_WATCH_JSON,
+        "youtube.com": YT_SCRUB_PAGE,
+    }
+    ctx, page = await new_page(browser, pages)
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    await page.goto("https://m.youtube.com/watch?v=PAGEVID001")
+    await page.wait_for_timeout(100)
+    info0 = await page.evaluate("__mybYtAdScrubInfo()")
+    check("1.0.10: 처음엔 patchedVidCount 0 · muteCleared 0 · 기존 계측(scrubMode proactive-request+no_ads) 그대로",
+          info0["patchedVidCount"] == 0 and info0["muteCleared"] == 0
+          and info0["scrubMode"] == "proactive-request+no_ads" and info0["reqPatched"] == 0, info0)
+
+    # ① 패치한 player 요청(MUTEPLAY01) 응답 — muteOnStart true → false, adPlacements → no_ads 도 함께
+    body = json.dumps({
+        "context": {"client": {"clientName": "WEB", "clientVersion": "2.20261227.00.00",
+                               "configInfo": {"appInstallData": "APPINSTALL"}}},
+        "videoId": "MUTEPLAY01",
+        "contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS", "lactMilliseconds": "12345"},
+    }, ensure_ascii=False)
+    r = await page.evaluate("""async (body) => {
+      const res = await fetch('/youtubei/v1/player?prettyPrint=false', { method: 'POST', body: body });
+      const text = await res.text();
+      const j = JSON.parse(text);
+      return { text: text, status: res.status, vid: j.videoDetails && j.videoDetails.videoId,
+        mute: j.playerConfig && j.playerConfig.audioConfig && j.playerConfig.audioConfig.muteOnStart,
+        loud: j.playerConfig && j.playerConfig.audioConfig && j.playerConfig.audioConfig.loudnessDb,
+        adP: j.adPlacements, no: j.no_ads, bp: j.adBreakParams, info: __mybYtAdScrubInfo() };
+    }""", body)
+    check("1.0.10: 패치한 영상(MUTEPLAY01) player 응답 — muteOnStart true→false · loudnessDb 보존 · no_ads 치환도 그대로",
+          r["status"] == 200 and r["vid"] == "MUTEPLAY01" and r["mute"] is False
+          and r["loud"] == -3.2 and r["adP"] is None and r["no"] == [{"adPlacementRenderer": {}}]
+          and r["bp"] == {"x": 1}
+          and '"muteOnStart":false' in r["text"] and '"muteOnStart": true' not in r["text"], r)
+    check("1.0.10: patchedVidCount 1 · muteCleared 1 · reqPatched 1 · fields 1",
+          r["info"]["patchedVidCount"] == 1 and r["info"]["muteCleared"] == 1
+          and r["info"]["reqPatched"] == 1 and r["info"]["fields"] == 1, r["info"])
+
+    # ② 패치하지 않은 미리보기 영상(PREVIEW001 — contentPlaybackContext 없음) 응답은 그대로 무음
+    pv = await page.evaluate("""async () => {
+      const res = await fetch('/youtubei/v1/player?preview=1',
+        { method: 'POST', body: JSON.stringify({ videoId: 'PREVIEW001', params: 'previewXYZ' }) });
+      const text = await res.text();
+      const j = JSON.parse(text);
+      const info = __mybYtAdScrubInfo();
+      return { mute: j.playerConfig.audioConfig.muteOnStart, keepsTrue: text.indexOf('"muteOnStart": true') >= 0,
+        info: { patchedVidCount: info.patchedVidCount, muteCleared: info.muteCleared, reqPatched: info.reqPatched } };
+    }""")
+    check("1.0.10: 패치하지 않은 미리보기 영상(PREVIEW001) 응답의 muteOnStart: true 는 그대로 (patchedVidCount 1 · muteCleared 1 · reqPatched 1)",
+          pv["mute"] is True and pv["keepsTrue"] and pv["info"] == {"patchedVidCount": 1, "muteCleared": 1, "reqPatched": 1}, pv)
+
+    # ③ get_watch 요청(playerRequest.videoId=MUTENEXT01) 응답 — 공백 변형 "muteOnStart" :  true 도 false 로
+    wbody = json.dumps({
+        "context": {"client": {"clientName": "WEB", "clientVersion": "2.20261227.00.00",
+                               "configInfo": {"appInstallData": "APPINSTALL"}}},
+        "playerRequest": {"videoId": "MUTENEXT01", "contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS"},
+                          "params": "OLD_PARAMS"},
+    }, ensure_ascii=False)
+    g = await page.evaluate("""async (body) => {
+      const res = await fetch('/youtubei/v1/get_watch?ws=1&prettyPrint=false', { method: 'POST', body: body });
+      const text = await res.text();
+      const j = JSON.parse(text);
+      const pr = j.playerResponse || {};
+      const info = __mybYtAdScrubInfo();
+      return { vid: pr.videoDetails && pr.videoDetails.videoId,
+        mute: pr.playerConfig && pr.playerConfig.audioConfig && pr.playerConfig.audioConfig.muteOnStart,
+        loud: pr.playerConfig && pr.playerConfig.audioConfig && pr.playerConfig.audioConfig.loudnessDb,
+        adP: pr.adPlacements, no: pr.no_ads, wn: j.watchNextResponse && j.watchNextResponse.contents && j.watchNextResponse.contents.x,
+        keepsTrue: text.indexOf('true') >= 0 && /"muteOnStart"\\s*:\\s*true/.test(text),
+        info: { patchedVidCount: info.patchedVidCount, muteCleared: info.muteCleared, reqPatched: info.reqPatched } };
+    }""", wbody)
+    check("1.0.10: get_watch 응답 — playerRequest.videoId(MUTENEXT01) 가 patchedVids 에 있어 muteOnStart false (공백 변형 포함) · no_ads 치환 유지",
+          g["vid"] == "MUTENEXT01" and g["mute"] is False and g["loud"] == -4.1 and g["adP"] is None
+          and g["no"] == [{"a": 1}] and g["wn"] == 1 and g["keepsTrue"] is False
+          and g["info"] == {"patchedVidCount": 2, "muteCleared": 2, "reqPatched": 2}, g)
+
+    # ④ 패치하지 않은 다른 영상(OTHERVID999) 응답은 그대로 muteOnStart: true
+    o = await page.evaluate("""async () => {
+      const res = await fetch('/youtubei/v1/get_watch?unpatched=1');
+      const text = await res.text();
+      const j = JSON.parse(text);
+      const info = __mybYtAdScrubInfo();
+      return { mute: j.playerResponse.playerConfig.audioConfig.muteOnStart,
+        keepsTrue: /"muteOnStart"\\s*:\\s*true/.test(text),
+        muteCleared: info.muteCleared, patchedVidCount: info.patchedVidCount };
+    }""")
+    check("1.0.10: patchedVids 에 없는 영상(OTHERVID999) 응답의 muteOnStart: true 는 그대로 (무음 유지 · muteCleared 2)",
+          o["mute"] is True and o["keepsTrue"] and o["muteCleared"] == 2 and o["patchedVidCount"] == 2, o)
+
+    # ⑤ XHR responseType=json 객체 경로 — 패치한 영상만 muteOnStart false
+    xj = await page.evaluate("""() => new Promise(resolve => {
+      const x = new XMLHttpRequest(); x.open('GET', '/youtubei/v1/get_watch?xhrjson=1'); x.responseType = 'json';
+      x.onload = () => {
+        const r = x.response || {}; const pr = r.playerResponse || {};
+        const info = __mybYtAdScrubInfo();
+        resolve({ mute: pr.playerConfig && pr.playerConfig.audioConfig && pr.playerConfig.audioConfig.muteOnStart,
+          adP: pr.adPlacements, no: pr.no_ads,
+          muteCleared: info.muteCleared, patchedVidCount: info.patchedVidCount });
+      };
+      x.onerror = () => resolve({ err: 'xhr error' }); x.send();
+    })""")
+    check("1.0.10: XHR responseType=json — 패치한 영상(MUTENEXT01) 객체의 audioConfig.muteOnStart = false · no_ads 치환 유지 · muteCleared 3",
+          xj.get("mute") is False and xj.get("adP") is None and xj.get("no") == [{"a": 1}]
+          and xj.get("muteCleared") == 3 and xj.get("patchedVidCount") == 2, xj)
+
+    xo = await page.evaluate("""() => new Promise(resolve => {
+      const x = new XMLHttpRequest(); x.open('GET', '/youtubei/v1/get_watch?xhrjson=other'); x.responseType = 'json';
+      x.onload = () => {
+        const r = x.response || {}; const pr = r.playerResponse || {};
+        const info = __mybYtAdScrubInfo();
+        resolve({ mute: pr.playerConfig && pr.playerConfig.audioConfig && pr.playerConfig.audioConfig.muteOnStart,
+          muteCleared: info.muteCleared });
+      };
+      x.onerror = () => resolve({ err: 'xhr error' }); x.send();
+    })""")
+    check("1.0.10: XHR responseType=json — 패치 안 한 영상(OTHERVID999) 객체의 muteOnStart: true 는 그대로 (muteCleared 3)",
+          xo.get("mute") is True and xo.get("muteCleared") == 3, xo)
+
+    # ⑥ JSON.parse 훅 — 패치한 영상이 든 응답 객체만 muteOnStart false (중첩 playerResponse · 최상위 · 배열)
+    jp = await page.evaluate("""() => {
+      const before = __mybYtAdScrubInfo().muteCleared;
+      const a = JSON.parse('{"playerResponse":{"videoDetails":{"videoId":"MUTENEXT01"},"playerConfig":{"audioConfig":{"muteOnStart":true,"loudnessDb":-2}}}}');
+      const b = JSON.parse('{"videoDetails":{"videoId":"MUTEPLAY01"},"playerConfig":{"audioConfig":{"muteOnStart":true}}}');
+      const c = JSON.parse('{"playerResponse":{"videoDetails":{"videoId":"OTHERVID999"},"playerConfig":{"audioConfig":{"muteOnStart":true}}}}');
+      const d = JSON.parse('[{"playerResponse":{"videoDetails":{"videoId":"MUTENEXT01"},"playerConfig":{"audioConfig":{"muteOnStart":true}}}}]');
+      const e = JSON.parse('{"muteOnStart":true}');
+      return { a: a.playerResponse.playerConfig.audioConfig.muteOnStart, aLoud: a.playerResponse.playerConfig.audioConfig.loudnessDb,
+        b: b.playerConfig.audioConfig.muteOnStart, c: c.playerResponse.playerConfig.audioConfig.muteOnStart,
+        d: d[0].playerResponse.playerConfig.audioConfig.muteOnStart, e: e.muteOnStart,
+        before: before, after: __mybYtAdScrubInfo().muteCleared };
+    }""")
+    check("1.0.10: JSON.parse 훅 — 패치한 영상(playerResponse·최상위·배열)만 muteOnStart false · 미패치(OTHERVID999)·무관 JSON({muteOnStart:true})은 그대로",
+          jp["a"] is False and jp["aLoud"] == -2 and jp["b"] is False and jp["c"] is True
+          and jp["d"] is False and jp["e"] is True and jp["after"] == jp["before"] + 3, jp)
+
+    # ⑦ ytInitialPlayerResponse(setter → pruneInitial) 경로 — 패치한 영상만
+    ini = await page.evaluate("""() => {
+      const b = __mybYtAdScrubInfo();
+      window.ytInitialPlayerResponse = { videoDetails: { videoId: 'MUTEPLAY01' },
+        playerConfig: { audioConfig: { muteOnStart: true } }, adPlacements: [{a: 1}] };
+      const v = window.ytInitialPlayerResponse;
+      const first = { mute: v.playerConfig.audioConfig.muteOnStart, ad: v.adPlacements === undefined };
+      window.ytInitialPlayerResponse = { videoDetails: { videoId: 'OTHERVID999' },
+        playerConfig: { audioConfig: { muteOnStart: true } } };
+      const w = window.ytInitialPlayerResponse;
+      const info = __mybYtAdScrubInfo();
+      return { first: first, other: w.playerConfig.audioConfig.muteOnStart,
+        clearedBefore: b.muteCleared, clearedAfter: info.muteCleared,
+        prunedBefore: b.initialPruned, prunedAfter: info.initialPruned };
+    }""")
+    check("1.0.10: ytInitialPlayerResponse — 패치한 영상(MUTEPLAY01)만 muteOnStart false · adPlacements undefined 유지(initialPruned +1) · 미패치 OTHERVID999 는 true 그대로",
+          ini["first"]["mute"] is False and ini["first"]["ad"] is True and ini["other"] is True
+          and ini["clearedAfter"] == ini["clearedBefore"] + 1
+          and ini["prunedAfter"] == ini["prunedBefore"] + 1, ini)
+
+    # ⑧ muteOnStart 가 없는 응답은 원본 그대로(fail-safe) — 필드·카운터 변화 없음
+    nm = await page.evaluate("""async () => {
+      const b = __mybYtAdScrubInfo();
+      const res = await fetch('/youtubei/v1/player?nomute=1');
+      const text = await res.text();
+      const info = __mybYtAdScrubInfo();
+      return { text: text, same: text === %s,
+        clearedBefore: b.muteCleared, clearedAfter: info.muteCleared,
+        scrubbedBefore: b.scrubbed, scrubbedAfter: info.scrubbed };
+    }""" % json.dumps(SCRUB_NOMUTE_JSON))
+    check("1.0.10: muteOnStart·광고 키가 없는 응답은 글 그대로 · muteCleared/scrubbed 변화 없음",
+          nm["same"] and nm["clearedAfter"] == nm["clearedBefore"] and nm["scrubbedAfter"] == nm["scrubbedBefore"], nm)
+    check("1.0.10: 스크립트 오류 0건 (본문 테스트)", not errs, errs)
+    await ctx.close()
+
+    # ⑨ patchedVids 링 버퍼 — 최근 30개만 기억 (32개 요청 → 처음 2개는 밀려남)
+    ring_pages = {}
+    for i in range(1, 33):
+        ring_pages["/youtubei/v1/player?ring=%02d" % i] = json.dumps({
+            "videoDetails": {"videoId": "RINGVID%04d" % i, "title": "링 영상 %d" % i},
+            "playerConfig": {"audioConfig": {"muteOnStart": True}},
+        }, ensure_ascii=False)
+    ring_pages["youtube.com"] = YT_SCRUB_PAGE   # 마지막에 (모든 youtube.com 주소보다 뒤에서 매칭)
+    ctx2, page2 = await new_page(browser, ring_pages)
+    errs2 = []
+    page2.on("pageerror", lambda e: errs2.append(str(e)))
+    await page2.goto("https://m.youtube.com/watch?v=RINGPAGE01")
+    await page2.wait_for_timeout(100)
+    ring = await page2.evaluate("""async () => {
+      const muted = [];
+      for (let i = 1; i <= 32; i++) {
+        const n = (i < 10 ? '0' : '') + i;
+        const vid = 'RINGVID' + ('0000' + i).slice(-4);
+        const body = JSON.stringify({ videoId: vid, contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS' } });
+        const res = await fetch('/youtubei/v1/player?ring=' + n, { method: 'POST', body: body });
+        const j = await res.json();
+        muted.push(j.playerConfig.audioConfig.muteOnStart);
+      }
+      const info = __mybYtAdScrubInfo();
+      const one = JSON.parse('{"videoDetails":{"videoId":"RINGVID0001"},"playerConfig":{"audioConfig":{"muteOnStart":true}}}');
+      const three = JSON.parse('{"videoDetails":{"videoId":"RINGVID0003"},"playerConfig":{"audioConfig":{"muteOnStart":true}}}');
+      const last = JSON.parse('{"videoDetails":{"videoId":"RINGVID0032"},"playerConfig":{"audioConfig":{"muteOnStart":true}}}');
+      const info2 = __mybYtAdScrubInfo();
+      return { allFixed: muted.length === 32 && muted.every(x => x === false),
+        patchedVidCount: info.patchedVidCount, reqPatched: info.reqPatched,
+        cleared32: info.muteCleared,
+        evicted1: one.playerConfig.audioConfig.muteOnStart,
+        evicted2: JSON.parse('{"videoDetails":{"videoId":"RINGVID0002"},"playerConfig":{"audioConfig":{"muteOnStart":true}}}').playerConfig.audioConfig.muteOnStart,
+        kept3: three.playerConfig.audioConfig.muteOnStart,
+        keptLast: last.playerConfig.audioConfig.muteOnStart,
+        clearedAfter: info2.muteCleared };
+    }""")
+    check("1.0.10: 32개 패치 요청 — 각 응답의 muteOnStart false 32건 · patchedVidCount 는 최근 30개만 · reqPatched 32 · muteCleared 32",
+          ring["allFixed"] and ring["patchedVidCount"] == 30 and ring["reqPatched"] == 32
+          and ring["cleared32"] == 32, ring)
+    check("1.0.10: 링 버퍼 밖으로 밀린 RINGVID0001·0002 는 muteOnStart: true 그대로 · 남은 RINGVID0003·0032 는 false (muteCleared 32→34)",
+          ring["evicted1"] is True and ring["evicted2"] is True
+          and ring["kept3"] is False and ring["keptLast"] is False
+          and ring["clearedAfter"] == 34, ring)
+    check("1.0.10: 스크립트 오류 0건 (링 버퍼 테스트)", not errs2, errs2)
+    await ctx2.close()
+
+
 # 이 묶음의 테스트 (원래 순서)
 TESTS = [test_yt_ad_reload_no_fx, test_yt_ad_reload_detect,
-         test_yt_ad_scrub_request, test_yt_ad_scrub_data, test_yt_ad_scrub_dom,
+         test_yt_ad_scrub_request, test_yt_ad_scrub_data, test_yt_ad_scrub_dom, test_yt_ad_scrub_unmute,
          test_shorts, test_quality, test_video_speed, test_video_speed_idle, test_yt_resume,
          test_yt_ad_reload, test_yt_ad_notice, test_yt_ad_fullscreen_skip, test_yt_ad_skip_panel_and_bg, test_yt_ad_reload_per_video, test_yt_ad_reload_shorts,
          test_yt_ad_reload_guard, test_yt_unmute, test_yt_unmute_volume0, test_yt_unmute_shorts,
