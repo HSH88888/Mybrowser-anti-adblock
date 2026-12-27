@@ -4,8 +4,9 @@
 
 | 코드 | 언제 | 하는 일 |
 |---|---|---|
-| `yt_ad_reload.js` ← `AdBlock` | 광고 차단 켬 + 영상(`/watch`·`/shorts`) | 광고면 새로고침 — **기본은 횟수 제한 없음**, 옵션(`영상 › 광고 새로고침 횟수 제한`, 기본 꺼짐)을 켜면 **영상당 5번**(2.0.80). 쿨다운 4초, 1초 넘게 보여야 광고로 인정. **전체화면이면 새로고침하지 않고 그 자리에서 넘김**(건너뛰기 누르기 / 음소거+끝으로+16배속, 끝나면 되돌림, 2.0.52). 감지 알림 `Bridge.ytAdEvent` |
-| 첫 영상 1회 새로고침 ← `YouTubeTools` | 앱 실행 후 첫 `/watch`(쇼츠 제외) | 0.7초 뒤 한 번. 설정 `첫 영상 한 번 새로고침`(기본 켬) |
+| `yt_ad_reload.js` ← `AdBlock` (**1.0.5 끔**) | — (1.0.5부터 `pageScript`가 넣지 않음 · 자산만 보존) | 1.0.5는 자동 새로고침 없이 `yt_ad_scrub.js`로만 처리 |
+| (2.0.48) `yt_ad_reload.js` ← `AdBlock` | 광고 차단 켬 + 영상(`/watch`·`/shorts`) | 광고면 새로고침 — **기본은 횟수 제한 없음**, 옵션(`영상 › 광고 새로고침 횟수 제한`, 기본 꺼짐)을 켜면 **영상당 5번**(2.0.80). 쿨다운 4초, 1초 넘게 보여야 광고로 인정. **전체화면이면 새로고침하지 않고 그 자리에서 넘김**(건너뛰기 누르기 / 음소거+끝으로+16배속, 끝나면 되돌림, 2.0.52). 감지 알림 `Bridge.ytAdEvent` |
+| 첫 영상 1회 새로고침 ← `YouTubeTools` (**1.0.5 제거**) | — | — |
 | `yt_unmute.js` · `yt_quality.js` · `shorts_next.js` ← `YouTubeTools` | 영상·쇼츠 | 새로고침 뒤 음소거 풀기 · 화질 · 쇼츠 자동 넘김 |
 | `yt_resume.js` ← `YouTubeResume` | 설정 켬 | 보던 곳부터 |
 | **이중 자막 확장** `ext_yt_lr.js` ← `ExtensionHub` | 확장 켬 + 유튜브 | 자막 카드·사전·단어장·전체화면 오버레이 |
@@ -23,7 +24,7 @@
 - **이중 자막은 확장 — 브라우저 본체와 별개 구조**(사용자 지시). 저장소는 `SharedPreferences("myb_ext_vocab")`(`Prefs`와 다른 파일). 본체 파일(`MainActivity`·`BrowserBars`·`FullscreenBar` 등)에 자막 코드를 넣지 않는다. Bridge 확장 함수는 확장 켜짐 + 유튜브(`vocabOk`)일 때만.
 - **전체화면·앱이 화면 밖(백그라운드 재생)일 때는 절대 새로고침하지 않는다** — 전체화면이 풀리고(2.0.52), 화면 밖 새로고침은 다시 재생되지 않아 멈춘다(2.0.53). 백그라운드 재생 중엔 `keep_visible.js`가 `document.hidden`을 늘 false로 속이므로 페이지 스스로는 화면 밖인지 모른다 → 앱이 `__mybYtAdBg`로 알려 준다.
 - 넘기는 동안 전체화면 안에 안내판 + [전체화면 나가기](2.0.53) — 넘기는 사이 유튜브 버튼이 사라져 빠져나갈 길이 없었다.
-- 자동 새로고침은 위 두 가지뿐(광고 · 첫 영상 1번). **스폰서 배너 새로고침은 다시 넣지 말 것**(2.0.44 — 영상마다 자막 카드 초기화).
+- **1.0.5부터 자동 새로고침은 없다** — 첫 영상 1번·광고 새로고침(`yt_ad_reload.js`)을 모두 꺼서 페이지 새로고침 없이 순수 차단(`YtAdBlock`·`yt_ad_scrub.js`)만으로 동작한다. **스폰서 배너 새로고침은 다시 넣지 말 것**(2.0.44 — 영상마다 자막 카드 초기화).
 - **광고 새로고침 횟수 제한은 기본 꺼짐(무제한, 2.0.80)** — 무한 루프가 걱정될 때만 켜서 영상당 5번으로 통제한다. 스위치를 누르면 `AdBlock.applyAdLimit()`이 열린 탭에 바로 알리고(`__mybYtAdLimit`), 새 페이지에는 `pageScript`가 값을 넣는다. 제한 끔/켬을 전제로 한 새 코드를 넣을 때 둘 다 확인할 것.
 - 기본 자막 숨김은 `visibility:hidden`·`opacity:0` — `display:none` 금지(실시간 CC를 읽는 `textContent`가 비어 자막이 죽는다).
 - 전체화면 오버레이 버튼 줄을 다시 배치할 때는 **예전 줄에서 떼고 붙인다**(2.0.46).
@@ -46,4 +47,4 @@
 
 ## 테스트
 
-`tests/web/test_youtube.py`(광고 새로고침·감지 알림·전체화면 넘기기·CSP·이중 자막) · `tests/YtVocabCheck.java` · `tests/VideoControlsCheck.java`(`ytWatchPage`·`adNotice`) · `tests/checks/vocab.py`.
+`tests/web/test_youtube.py`(광고 새로고침·감지 알림·전체화면 넘기기·CSP·이중 자막) · `tests/YtVocabCheck.java` · `tests/VideoControlsCheck.java`(`adNotice`) · `tests/checks/vocab.py`.

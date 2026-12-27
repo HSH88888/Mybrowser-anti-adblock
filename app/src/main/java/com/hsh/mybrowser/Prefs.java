@@ -89,7 +89,6 @@ final class Prefs {
     static final String AV_SYNC = "avSync";          // String(JSON) 출력별 싱크 보정 ms {"bt:8:Galaxy Buds3 Pro":-300,"speaker":0} (AvSync.Pure)
     static final String AV_SYNC_ON = "avSyncOn";      // boolean, 🎧 싱크 보정 사용 (기본 꺼짐 = 영상에 아무것도 안 넣음, AvSync)
     static final String RENDER_GONE_AT = "renderGoneAt"; // long, 웹 화면 엔진이 마지막으로 죽은 시각 ms — 20초 안에 또 죽으면 홈으로 (RenderRecovery, 2.0.44)
-    static final String YT_FIRST_RELOAD = "ytFirstReload"; // boolean, 앱 실행 후 첫 유튜브 영상(쇼츠 제외)에서 한 번 새로고침 (기본 켬, YouTubeTools, 2.0.48)
     static final String MENU_GRID = "menuGrid";            // boolean, 더보기를 바둑판 모양으로 (기본 켬, 끄면 목록 모양, MenuGrid, 2.0.55)
     static final String YT_AD_NOTICE = "ytAdNotice";       // boolean, 광고 감지·새로고침을 토스트로 알림 (확인용, 기본 켬, Bridge.ytAdEvent, 2.0.48)
     static final String LAST_CRASH = "lastCrash";    // String, 앱이 꺼진 이유(시각·버전·오류 줄) — 다음 실행 때 한 번 보여 주고 지움 (CrashLog, 2.0.47)
@@ -144,10 +143,6 @@ final class Prefs {
     /** 재생 속도 % (목록에 없는 값이면 100) */
     static int playSpeed(SharedPreferences p) {
         return PlaybackSpeed.Pure.normalize(p.getInt(PLAY_SPEED, PlaybackSpeed.Pure.DEFAULT));
-    }
-
-    static boolean ytFirstReload(SharedPreferences p) {
-        return p.getBoolean(YT_FIRST_RELOAD, true);
     }
 
     static boolean menuGrid(SharedPreferences p) {

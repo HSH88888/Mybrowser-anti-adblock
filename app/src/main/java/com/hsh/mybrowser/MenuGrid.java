@@ -207,8 +207,6 @@ final class MenuGrid {
         video.add(openOn(BrowserMenu.M_AVSYNC, R.drawable.ic_speaker, "싱크 조절", a.avSync::enabled, a.avSync::shortValue));
         video.add(toggle(BrowserMenu.M_YT_RESUME, R.drawable.ic_history, "이어보기", () -> a.ytResume.isOn()));
         video.add(toggle(BrowserMenu.M_SHORTS, R.drawable.ic_play, "쇼츠 넘김", () -> a.yt.shortsNextOn));
-        video.add(toggle(BrowserMenu.M_YT_FIRST_RELOAD, R.drawable.ic_reload, "첫 영상 새로고침",
-                () -> Prefs.ytFirstReload(a.prefs)));
         video.add(toggle(BrowserMenu.M_YT_AD_NOTICE, R.drawable.ic_settings, "광고 감지 알림",
                 () -> Prefs.ytAdNotice(a.prefs)));
         // 2.0.74: 영상 재생 중 CPU·RAM 작게 (기본 꺼짐)

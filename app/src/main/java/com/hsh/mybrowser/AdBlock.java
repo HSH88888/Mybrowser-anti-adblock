@@ -18,6 +18,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * yt_ad_reload.js를 함께 넣어, 영상 광고가 뜨면 자동 새로고침한다.
  * **2.0.80:** 기본은 횟수 제한 없음(광고가 뜰 때마다) — 더보기 › 영상 › 광고 새로고침 횟수 제한을 켜면
  * 영상당 5번으로 막는다(`Prefs.YT_AD_LIMIT` → `__mybYtAdLimit(...)`).
+ * **1.0.5:** 페이지 새로고침 없이 순수 광고 차단만으로 어디까지 막는지 보려고 유튜브 자동 새로고침
+ * (`yt_ad_reload.js` 주입)을 꺼 놓았다 — pageScript는 유튜브 호스트에 `yt_ad_scrub.js`만 넣는다.
  */
 final class AdBlock implements Feature {
     final MainActivity a;
@@ -91,7 +93,7 @@ final class AdBlock implements Feature {
         if (a.web != null && a.adblockOn) a.web.evaluateJavascript("window.__mybYtAdBg&&__mybYtAdBg(" + inBg + ")", null);
     }
 
-    /** 광고 자리 숨기기 (광고 차단이 켜져 있을 때) + 유튜브 영상 광고는 자동 새로고침 (기본 무제한 · 옵션 켜면 영상당 5번) */
+    /** 광고 자리 숨기기 (광고 차단이 켜져 있을 때) + 유튜브 호스트에는 광고 데이터 스크럽(yt_ad_scrub.js). 1.0.5부터 자동 새로고침(yt_ad_reload.js)은 넣지 않는다 */
     @Override
     public String pageScript(String url) {
         if (!a.adblockOn) return "";
@@ -106,9 +108,9 @@ final class AdBlock implements Feature {
         // 1.0.3 — 유튜브 호스트에만 광고 데이터 스크럽 + 즉시 넘기기 스크립트를 넣는다
         // (광고 차단이 켜져 있을 때만 이 함수가 불리고, 스크립트도 호스트 확인·중복 주입 가드를 둔다)
         if (YtAdBlock.isYoutubePage(url)) base += Js.YT_AD_SCRUB;
-        if (!ytVideoPage(url)) return base;
-        return base + Js.YT_AD_RELOAD + "__mybYtAdReload(true);__mybYtAdBg(" + inBg + ");"
-                + "__mybYtAdLimit(" + Prefs.ytAdLimit(a.prefs) + ");";
+        // 1.0.5 — 유튜브 자동 새로고침(yt_ad_reload.js · 첫 영상 1회 새로고침)을 모두 꺼서
+        // 페이지 새로고침 없이 순수 차단만으로 동작하게 한다. 여기서 base를 그대로 돌려준다.
+        return base;
     }
 
     /**
@@ -121,9 +123,9 @@ final class AdBlock implements Feature {
     }
 
     /**
-     * 유튜브 영상 페이지인지 (/watch?v=…, /shorts/…) — 자동 새로고침을 넣을 자리.
+     * 유튜브 영상 페이지인지 (/watch?v=…, /shorts/…) — 새로고침 뒤 자동 음소거 해제(YouTubeTools.pageScript)를 넣을 자리.
      * 유튜브 홈·검색·재생목록·youtu.be와 다른 사이트(인스타그램·네이버 등)에는 넣지 않는다.
-     * 페이지 안에서도 yt_ad_reload.js가 호스트·주소를 다시 확인한다.
+     * 페이지 안에서도 yt_unmute.js가 호스트·주소를 다시 확인한다.
      *
      * <p>1.0.116: 주소 판단을 순수 자바({@link Pure#ytVideoPage})로 옮겼다 — ⛶ 비율 자동 적용 판단이
      * <b>같은 규칙</b>을 썼는데, 그 판단을 안드로이드 없이 `tests/VideoControlsCheck`가 주소 문자열로
@@ -290,16 +292,6 @@ final class AdBlock implements Feature {
             if ("limit".equals(kind)) return "광고 감지 · 이 영상은 새로고침 5번을 다 써서 그대로 둬요";
             if ("skip".equals(kind)) return "광고 감지 → 전체화면이라 새로고침 대신 그 자리에서 넘겨요";   // 2.0.52
             return "";
-        }
-
-        /** 일반 영상 페이지(/watch)인지 — 쇼츠 제외. 앱 실행 후 첫 영상 1회 새로고침 자리 (2.0.48) */
-        static boolean ytWatchPage(String url) {
-            if (!ytVideoPage(url)) return false;
-            String u = url.toLowerCase(Locale.ROOT);
-            int s = u.indexOf("://");
-            String rest = u.substring(s + 3);
-            int slash = rest.indexOf('/');
-            return slash >= 0 && rest.substring(slash).startsWith("/watch");
         }
 
         static boolean ytVideoPage(String url) {

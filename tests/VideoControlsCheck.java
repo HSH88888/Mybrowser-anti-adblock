@@ -140,13 +140,7 @@ public class VideoControlsCheck {
                         && VideoControls.Pure.BACK_LIST < VideoControls.Pure.BACK_FULLSCREEN
                         && VideoControls.Pure.BACK_FULLSCREEN < VideoControls.Pure.BACK_IMMERSIVE);
 
-        System.out.println("유튜브 첫 영상 새로고침 자리 · 광고 감지 알림 글 (2.0.48)");
-        eq("일반 영상 /watch → 첫 새로고침 자리", true, AdBlock.Pure.ytWatchPage("https://m.youtube.com/watch?v=abc"));
-        eq("www도", true, AdBlock.Pure.ytWatchPage("https://www.youtube.com/watch?v=abc&t=3"));
-        eq("쇼츠는 아님", false, AdBlock.Pure.ytWatchPage("https://m.youtube.com/shorts/abc"));
-        eq("유튜브 홈은 아님", false, AdBlock.Pure.ytWatchPage("https://m.youtube.com/"));
-        eq("다른 사이트의 /watch는 아님", false, AdBlock.Pure.ytWatchPage("https://example.com/watch?v=abc"));
-        eq("null", false, AdBlock.Pure.ytWatchPage(null));
+        System.out.println("유튜브 광고 감지 알림 글 (2.0.48)");
         eq("새로고침 알림", "광고 감지 → 새로고침 (1/5)", AdBlock.Pure.adNotice("reload", 1));
         eq("새로고침 알림 (한도 끔 = 무제한 · 2.0.80)", "광고 감지 → 새로고침 (7번째)",
                 AdBlock.Pure.adNotice("reload", 7, false));

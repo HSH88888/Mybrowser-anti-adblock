@@ -841,8 +841,8 @@ def check_adblock_thread_101():
           and "private static String readAsset(AssetManager assets, String name)" in ad)
     check("Rust JNI는 panic을 catch_unwind로 잡고 panic=abort를 쓰지 않는다",
           "catch_unwind" in lib_rs and 'panic = "abort"' not in cargo)
-    check("버전 1.0.4 · versionCode 5", 'versionName "1.0.4"' in gradle and '"1.0.4"' in gradle
-          and re.search(r"\bversionCode\s+5\b", gradle) is not None)
+    check("버전 1.0.5 · versionCode 6", 'versionName "1.0.5"' in gradle and '"1.0.5"' in gradle
+          and re.search(r"\bversionCode\s+6\b", gradle) is not None)
 
 
 def check_ad_debug_export_102():
@@ -1015,8 +1015,8 @@ def check_yt_adblock_103():
     check("웹 테스트 test_youtube.py 가 yt_ad_scrub.js 를 확인",
           'js("yt_ad_scrub.js")' in web and "test_yt_ad_scrub" in web)
     check("run_tests.py STATIC_ONLY_JAVA 에 YtAdBlock.java", '"YtAdBlock.java"' in runner)
-    check("버전 1.0.4 · versionCode 5", 'versionName "1.0.4"' in gradle
-          and re.search(r"\bversionCode\s+5\b", gradle) is not None)
+    check("버전 1.0.5 · versionCode 6", 'versionName "1.0.5"' in gradle
+          and re.search(r"\bversionCode\s+6\b", gradle) is not None)
     check("README 에 1.0.3 설명", "1.0.3" in readme)
 
 
@@ -1091,8 +1091,70 @@ def check_yt_adblock_104():
           "YtAdBlock.isAdStatus" in chk and "YtAdBlock.isPageadId" in chk
           and "YtAdBlock.AD_STATUS_JS" in chk and "YtAdBlock.PAGEAD_ID_JSON" in chk
           and "YtAdBlock.corsHeaders" in chk and "measurement/follow_on/" in chk)
-    check("버전 1.0.4 · versionCode 5", 'versionName "1.0.4"' in gradle
-          and re.search(r"\bversionCode\s+5\b", gradle) is not None)
+    check("버전 1.0.5 · versionCode 6", 'versionName "1.0.5"' in gradle
+          and re.search(r"\bversionCode\s+6\b", gradle) is not None)
     check("README·VERSIONS·MAP 에 1.0.4 서로게이트 설명",
           "1.0.4" in readme and "ad_status.js" in readme and "서로게이트" in readme
           and "| **1.0.4** |" in docs_v and "1.0.4" in docs_map and "isAdStatus" in docs_map)
+
+
+def check_yt_adblock_105():
+    """1.0.5 — 첫 영상 1회 새로고침 제거 + yt_ad_reload.js 자동 새로고침 끔 (순수 차단 확인).
+
+    사용자 요청: "첫 영상이라 새로고침 없애줘. 그래야 광고 제거되는지 알 수 있을듯" → "응 꺼줘".
+    페이지를 새로고침하는 옛 트릭 두 가지를 모두 없애, adblock-rust + YtAdBlock 서로게이트 +
+    yt_ad_scrub.js 만으로 어디까지 막히는지 보게 한다.
+    - YouTubeTools: maybeFirstReload·firstReloadDone 제거, onUrlChanged는 음소거 해제만.
+    - Prefs: YT_FIRST_RELOAD·ytFirstReload 제거 · BrowserMenu/MenuDialogs/MenuGrid: M_YT_FIRST_RELOAD 제거.
+    - AdBlock.pageScript: YT_AD_RELOAD·__mybYtAdReload·__mybYtAdLimit 주입 제거, base 그대로 반환.
+      (적용 한도·bg 알림은 window.__mybYtAd*&& 가드로 안전한 no-op 유지)
+    - AdBlock.Pure.ytWatchPage 제거.
+    - yt_ad_reload.js 자산·Js.YT_AD_RELOAD 읽기는 보존(주입만 끔).
+    """
+    log("1.0.5 첫 영상 새로고침 제거 · yt_ad_reload 자동 새로고침 끔")
+    jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
+    yt = (jd / "YouTubeTools.java").read_text(encoding="utf-8")
+    prefs = (jd / "Prefs.java").read_text(encoding="utf-8")
+    menu = (jd / "BrowserMenu.java").read_text(encoding="utf-8")
+    dialogs = (jd / "MenuDialogs.java").read_text(encoding="utf-8")
+    grid = (jd / "MenuGrid.java").read_text(encoding="utf-8")
+    ad = (jd / "AdBlock.java").read_text(encoding="utf-8")
+    js_java = (jd / "Js.java").read_text(encoding="utf-8")
+    gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    docs_v = (ROOT / "docs/VERSIONS.md").read_text(encoding="utf-8")
+    docs_map = (ROOT / "docs/MAP.md").read_text(encoding="utf-8")
+    chk_v = (ROOT / "tests/VideoControlsCheck.java").read_text(encoding="utf-8")
+
+    check("YouTubeTools: 첫 영상 자동 새로고침 제거 (maybeFirstReload·firstReloadDone·reload 없음)",
+          "maybeFirstReload" not in yt and "firstReloadDone" not in yt
+          and ".reload()" not in yt and "첫 영상이라" not in yt)
+    url_changed = method_body(yt, "onUrlChanged") or ""
+    check("YouTubeTools.onUrlChanged: 음소거 해제만 남음 (AdBlock.ytVideoPage · __mybYtUnmute)",
+          "AdBlock.ytVideoPage(url)" in url_changed and "__mybYtUnmute" in url_changed)
+    check("Prefs: YT_FIRST_RELOAD·ytFirstReload 제거", "YT_FIRST_RELOAD" not in prefs and "ytFirstReload" not in prefs)
+    check("메뉴에서 '첫 영상 새로고침' 줄·항목 제거 (BrowserMenu·MenuDialogs·MenuGrid)",
+          "M_YT_FIRST_RELOAD" not in menu and "M_YT_FIRST_RELOAD" not in dialogs
+          and "M_YT_FIRST_RELOAD" not in grid and "첫 영상 새로고침" not in dialogs
+          and "첫 영상 새로고침" not in grid and "첫 영상 한 번 새로고침" not in dialogs)
+    ps = method_body(ad, "pageScript") or ""
+    check("AdBlock.pageScript: 자동 새로고침 주입 없음 (YT_AD_RELOAD·__mybYtAdReload·__mybYtAdLimit 없음)",
+          "Js.YT_AD_RELOAD" not in ps and "__mybYtAdReload" not in ps and "__mybYtAdLimit" not in ps
+          and "ytVideoPage(url)" not in ps)
+    check("AdBlock.pageScript: 유튜브 호스트엔 YT_AD_SCRUB만, 그 뒤 base 반환",
+          "String base = Js.AD_HIDE + cosmetic;" in ps
+          and "if (YtAdBlock.isYoutubePage(url)) base += Js.YT_AD_SCRUB;" in ps
+          and ps.rstrip().endswith("return base;"))
+    check("AdBlock.applyAdLimit·tellBg는 스크립트가 없어도 안전한 no-op (window.__mybYtAd*&&)",
+          "void applyAdLimit()" in ad and "window.__mybYtAdLimit&&__mybYtAdLimit(" in ad
+          and "window.__mybYtAdBg&&__mybYtAdBg(" in ad)
+    check("AdBlock.Pure.ytWatchPage 제거 · VideoControlsCheck에서도 제거",
+          "ytWatchPage" not in ad and "ytWatchPage" not in chk_v)
+    check("yt_ad_reload.js 자산·Js.YT_AD_RELOAD 읽기는 보존 (주입만 끔)",
+          (ROOT / "app/src/main/assets/js/yt_ad_reload.js").exists()
+          and 'read(c, "yt_ad_reload.js")' in js_java and "YT_AD_RELOAD" in js_java)
+    check("버전 1.0.5 · versionCode 6", 'versionName "1.0.5"' in gradle
+          and re.search(r"\bversionCode\s+6\b", gradle) is not None)
+    check("README·VERSIONS·MAP 에 1.0.5 (첫 영상·yt_ad_reload 자동 새로고침 끔) 설명",
+          "1.0.5" in readme and "yt_ad_reload" in readme and "| **1.0.5** |" in docs_v
+          and "1.0.5" in docs_map)

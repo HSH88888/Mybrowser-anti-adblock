@@ -2,11 +2,12 @@ plugins {
     id 'com.android.application'
 }
 
-// MyBrowser Anti AdBlock 1.0.4 — MyBrowser-Anti와 나란히 설치되는 광고 차단 특화판
+// MyBrowser Anti AdBlock 1.0.5 — MyBrowser-Anti와 나란히 설치되는 광고 차단 특화판
 // (1.0.1: shouldInterceptRequest에서 view.getUrl() 제거 — Chrome_IOThread 스레드 크래시 핫픽스)
 // (1.0.2: 더보기 › 광고 데이터 추출 버튼 — 최근 요청 300건 링 버퍼 + DOM 광고 의심 요소 + 필터 상태, 클립보드·파일 공유)
 // (1.0.3: 유튜브 자체 광고 경로·ad.js 빈 스크립트 대체 + yt_ad_scrub.js — get_watch/player 광고 칸 삭제·광고 순간 음소거/끝으로/건너뛰기)
 // (1.0.4: doubleclick ad_status.js·pagead/id 200 OK 서로게이트(로딩 4~6초 지연 수정) + measurement/follow_on/ 차단)
+// (1.0.5: 첫 영상 1회 자동 새로고침 제거 · yt_ad_reload.js 자동 새로고침 끔 — 페이지 새로고침 없이 순수 차단만)
 // (애플리케이션 id만 다르고 자바 패키지·클래스 이름은 com.hsh.mybrowser 그대로 — JNI 이름 유지)
 def localProps = new java.util.Properties()
 def localPropsFile = rootProject.file('local.properties')
@@ -22,8 +23,8 @@ android {
         applicationId "com.hsh.mybrowser.adblock"
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName "1.0.4"
+        versionCode 6
+        versionName "1.0.5"
         // 2.0.79 — 두뇌 엔진(Rust, rust/myb-engine)은 arm64-v8a만 싣는다 (사용자 폰 = 폴드8 = arm64).
         // 다른 구조(에뮬레이터 등)에서는 .so가 없어 앱이 조용히 자바 코드로 돈다 — 기능은 그대로.
         ndk {

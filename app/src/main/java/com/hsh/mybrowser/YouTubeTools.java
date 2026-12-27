@@ -79,27 +79,9 @@ final class YouTubeTools implements Feature {
      */
     @Override
     public void onUrlChanged(String url) {
-        maybeFirstReload(url);
+        // 1.0.5 — 첫 영상 1회 자동 새로고침을 없앴다. 순수 광고 차단만으로 어디까지 막히는지 보려는 것.
         if (a.web == null || !AdBlock.ytVideoPage(url)) return;
         a.web.evaluateJavascript("if(!window.__mybYtUnmute){" + Js.YT_UNMUTE + "__mybYtUnmute(true);}", null);
-    }
-
-    /** 앱 실행(프로세스)마다 한 번 — 테마를 바꿔 화면을 다시 만들어도 다시 하지 않는다 (2.0.48) */
-    static boolean firstReloadDone = false;
-
-    /**
-     * 앱을 켜고 처음 여는 유튜브 일반 영상(쇼츠 제외)에서 한 번 새로고침 (2.0.48 — 사용자 요청 "광고를 거의 못 잡네").
-     * 주소가 바뀐 뒤 0.7초 기다렸다가 아직 그 영상이면 새로고침한다. 끄기: 더보기 › 🎬 영상 › '첫 영상 한 번 새로고침'.
-     */
-    private void maybeFirstReload(final String url) {
-        if (firstReloadDone || a.web == null || a.prefs == null || !Prefs.ytFirstReload(a.prefs)) return;
-        if (!AdBlock.Pure.ytWatchPage(url)) return;
-        firstReloadDone = true;
-        a.ui.postDelayed(() -> {
-            if (a.web == null || url == null || !url.equals(a.currentUrl)) return;
-            if (Prefs.ytAdNotice(a.prefs)) a.toast("앱 실행 후 첫 영상이라 한 번 새로고침해요");
-            a.web.reload();
-        }, 700);
     }
 
     /** 새 페이지: 쇼츠 자동 넘김 다시 넣기 */

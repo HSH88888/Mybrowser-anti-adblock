@@ -233,8 +233,6 @@ final class MenuDialogs {
                 () -> a.yt.shortsNextOn, () -> a.yt.shortsNextOn ? "켜짐" : "꺼짐"));
         body.addView(menu.toggleRow(BrowserMenu.M_YT_RESUME, R.drawable.ic_history, "유튜브 이어보기",
                 () -> a.ytResume.isOn(), () -> a.ytResume.isOn() ? "보던 곳부터 · 켜짐" : "꺼짐"));
-        body.addView(menu.toggleRow(BrowserMenu.M_YT_FIRST_RELOAD, R.drawable.ic_reload, "첫 영상 한 번 새로고침",
-                () -> Prefs.ytFirstReload(a.prefs), () -> Prefs.ytFirstReload(a.prefs) ? "켜짐 · 앱 켜고 첫 유튜브 영상" : "꺼짐"));
         body.addView(menu.toggleRow(BrowserMenu.M_YT_AD_NOTICE, R.drawable.ic_settings, "광고 감지 알림",
                 () -> Prefs.ytAdNotice(a.prefs), () -> Prefs.ytAdNotice(a.prefs) ? "켜짐 · 확인용" : "꺼짐"));
         // 2.0.80: 광고 새로고침 횟수 제한 — 기본 꺼짐(무제한), 무한 새로고침이 걱정될 때만 켜면 영상당 5번
@@ -693,12 +691,6 @@ final class MenuDialogs {
             case BrowserMenu.M_YT_RESUME:
                 a.ytResume.toggle();
                 return true;
-            case BrowserMenu.M_YT_FIRST_RELOAD: {
-                boolean on = !Prefs.ytFirstReload(a.prefs);
-                a.prefs.edit().putBoolean(Prefs.YT_FIRST_RELOAD, on).apply();
-                a.toast(on ? "앱을 켜고 첫 유튜브 영상에서 한 번 새로고침해요" : "첫 영상 새로고침을 껐어요");
-                return true;
-            }
             case BrowserMenu.M_YT_AD_LIMIT: {   // 2.0.80 — 광고 새로고침 횟수 제한 (기본 꺼짐 = 무제한, 열린 탭에 바로)
                 boolean on = !Prefs.ytAdLimit(a.prefs);
                 a.prefs.edit().putBoolean(Prefs.YT_AD_LIMIT, on).apply();

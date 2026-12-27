@@ -8,32 +8,42 @@ from checks._common import ROOT, JS_DIR, check, log, method_body, _vector_xml, _
 
 
 def check_yt_ad_reload():
-    """1.0.89: 유튜브 영상 광고가 뜨면 자동 새로고침 (AdBlock.pageScript + yt_ad_reload.js · 2.0.79에서 2번 → 5번)
-    - 앱은 광고 차단이 켜져 있을 때 **유튜브 영상 페이지(/watch?v=·/shorts/)에만** 넣는다
-      (인스타그램·네이버·일반 웹에는 아예 안 들어감). 페이지 안에서도 유튜브 호스트를 다시 확인.
-    - **2.0.80 — 기본은 횟수 제한 없음**(광고가 뜰 때마다). 옵션(영상 › 광고 새로고침 횟수 제한)을 켜면
-      영상당 5번에서 멈춘다 (`Prefs.YT_AD_LIMIT` 기본 false → `__mybYtAdLimit(...)`).
+    """1.0.89 → 1.0.5: 유튜브 영상 광고 자동 새로고침(yt_ad_reload.js 주입)을 꺼 둔다.
+
+    사용자 요청(v1.0.5): "첫 영상이라 새로고침 없애줘. 그래야 광고 제거되는지 알 수 있을듯" → "응 꺼줘"
+    — 페이지 새로고침 트릭 없이 순수 adblock-rust + YtAdBlock 서로게이트 + yt_ad_scrub.js 만으로
+    어디까지 막히는지 보려는 것. `AdBlock.pageScript` 는 유튜브 호스트에 `yt_ad_scrub.js` 만 넣고
+    `base` 를 그대로 돌려준다(yt_ad_reload.js·__mybYtAdReload·__mybYtAdLimit 주입 없음).
+    - 자산 `yt_ad_reload.js` 와 `Js.YT_AD_RELOAD` 읽기는 그대로 둔다(나중에 다시 켤 때용).
+    - `applyAdLimit()`·`tellBg()` 는 스크립트가 없어도 안전한 no-op 그대로(`window.__mybYtAd* && …`).
     - MainActivity는 건드리지 않는다 (기능 목록·알림 그대로)."""
-    log("유튜브 광고 자동 새로고침 (1.0.89)")
+    log("유튜브 광고 자동 새로고침 꺼짐 — 페이지 새로고침 없는 순수 차단 (1.0.5)")
     jd = ROOT / "app/src/main/java/com/hsh/mybrowser"
     ad = (jd / "AdBlock.java").read_text(encoding="utf-8")
     body = method_body(ad, "pageScript") or ""
     check("광고 차단이 꺼져 있으면 아무것도 안 넣음", 'if (!a.adblockOn) return "";' in body, body[:150])
-    # 1.0.3: 유튜브 호스트에는 yt_ad_scrub.js 를 먼저 붙이고(base), 자동 새로고침(yt_ad_reload)은
-    #       영상 페이지(/watch?v=·/shorts/)에만 그대로 붙인다 — 다른 사이트에는 광고 자리 숨기기만
-    check("유튜브 영상 페이지에만 자동 새로고침을 넣음 (다른 사이트에는 광고 자리 숨기기만 + 엔진 코스메틱 보강)",
-          "String base = Js.AD_HIDE + cosmetic;" in body and "if (!ytVideoPage(url)) return base;" in body
-          and "Js.YT_AD_RELOAD" in body)
-    check("넣을 때 __mybYtAdReload(true)로 켬", "__mybYtAdReload(true)" in body)
+    # 1.0.5: 유튜브 호스트에는 yt_ad_scrub.js 만 붙이고(base) 자동 새로고침(yt_ad_reload)은 넣지 않는다
+    check("유튜브 호스트에 yt_ad_scrub.js만 넣고 base를 그대로 돌려준다 (YT_AD_RELOAD 주입 없음)",
+          "String base = Js.AD_HIDE + cosmetic;" in body
+          and "if (YtAdBlock.isYoutubePage(url)) base += Js.YT_AD_SCRUB;" in body
+          and body.rstrip().endswith("return base;")
+          and "Js.YT_AD_RELOAD" not in body and "__mybYtAdReload" not in body
+          and "__mybYtAdLimit" not in body and "ytVideoPage(url)" not in body, body[-300:])
     prefs = (jd / "Prefs.java").read_text(encoding="utf-8")
-    check("2.0.80 — 횟수 제한 설정은 기본 꺼짐 + 페이지·지금 탭에 바로 알림",
+    check("2.0.80 — 횟수 제한 설정(YT_AD_LIMIT 기본 꺼짐)과 applyAdLimit은 남기되 스크립트가 없으면 no-op",
           'static final String YT_AD_LIMIT = "ytAdLimit";' in prefs
           and "return p.getBoolean(YT_AD_LIMIT, false);" in prefs
-          and '__mybYtAdLimit(" + Prefs.ytAdLimit(a.prefs) + ");"' in body
-          and "void applyAdLimit()" in ad)
+          and "void applyAdLimit()" in ad
+          and 'window.__mybYtAdLimit&&__mybYtAdLimit(' in ad)
+    check("tellBg도 스크립트가 없으면 no-op (window.__mybYtAdBg&&)",
+          'window.__mybYtAdBg&&__mybYtAdBg(' in ad)
+    check("yt_ad_reload.js 자산과 Js.YT_AD_RELOAD 읽기는 남겨 둔다 (주입만 끔)",
+          (ROOT / "app/src/main/assets/js/yt_ad_reload.js").exists()
+          and 'read(c, "yt_ad_reload.js")' in (jd / "Js.java").read_text(encoding="utf-8"))
     # 1.0.116: 주소 판단은 순수 자바 AdBlock.Pure.ytVideoPage 한 곳 (AdBlock.ytVideoPage는 그곳에 넘김)
-    check("영상 페이지 판단은 순수 자바(AdBlock.Pure.ytVideoPage)로 위임",
+    check("영상 페이지 판단은 순수 자바(AdBlock.Pure.ytVideoPage)로 위임 — 음소거 해제가 씀",
           "return Pure.ytVideoPage(url);" in (method_body(ad, "ytVideoPage") or ""))
+    check("첫 영상 1회 새로고침 자리(Pure.ytWatchPage)는 제거됨", "ytWatchPage" not in ad)
     yt = method_body(ad[ad.index("static final class Pure"):], "ytVideoPage") or ""
     check("유튜브 호스트(youtube.com·그 하위)만 — youtu.be·다른 사이트 제외",
           'h.equals("youtube.com") || h.endsWith(".youtube.com")' in yt)
@@ -51,6 +61,7 @@ def check_yt_ad_reload():
     check("1초 넘게 이어질 때만 인정 (일반 재생 오작동 방지)", "CONFIRM = 1000" in js)
     main = (jd / "MainActivity.java").read_text(encoding="utf-8")
     check("MainActivity는 건드리지 않음 (새 기능 도우미·알림 없음)", "YtAdReload" not in main and "yt_ad_reload" not in main)
+
 
 def check_av_sync_1091():
     """1.0.91: 🎧 싱크 조절을 -500ms ~ +500ms 1ms 단위 양방향으로

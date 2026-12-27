@@ -11,7 +11,7 @@
 - `YouTubeTools.java`, `assets/js/shorts_next.js`, `assets/js/yt_quality.js`
 - `PlaybackSpeed.java`, `assets/js/video_speed.js`
 - `YouTubeResume.java`, `assets/js/yt_resume.js`
-- `AdBlock.java`, `assets/js/yt_ad_reload.js` — 유튜브 영상 광고 자동 새로고침: **기본 무제한, 옵션 켜면 영상당 5번**(2.0.80) + 전체화면·화면 밖에서는 그 자리에서 넘기기 (1.0.89 · **2.0.25** · **2.0.52/2.0.53**) · 감지 알림 `AdBlock.Pure.adNotice(kind, n, limit)`
+- `AdBlock.java`, `assets/js/yt_ad_reload.js` — 유튜브 영상 광고 자동 새로고침: **기본 무제한, 옵션 켜면 영상당 5번**(2.0.80) + 전체화면·화면 밖에서는 그 자리에서 넘기기 (1.0.89 · **2.0.25** · **2.0.52/2.0.53**) · 감지 알림 `AdBlock.Pure.adNotice(kind, n, limit)` · **1.0.5부터 `AdBlock.pageScript`가 이 스크립트를 넣지 않는다(자동 새로고침 끔, 자산만 보존)**
 - `YouTubeTools.java`, `assets/js/yt_unmute.js` — 새로고침 뒤 자동 음소거 해제 (1.0.105)
 - `assets/js/video_seek.js` — ⛶ 제어창 `−10초`·`+10초`(`VideoControls.seek`, 1.0.130부터는 제어창만 쓴다)
 - `ExtensionHub.java`, `assets/js/ext_yt_lr.js` — **유튜브 이중 자막**(확장 #1): 하단 툴바 위 카드 ↔ 떠 있는 팝업 (2.0.26 — 그 전에는 주소창 아래 도킹 바) · **유튜브 Trusted Types에서 살아남게 (2.0.28)** · **번역 429 백업·🔊 발음·실시간 CC 이전/다시 (2.0.29)** · **자막 문장 🔊(구글 TTS)·카드 바깥 한 번 톡으로 재생 (2.0.38)** · **단어 뜻 3개·영영 풀이 한글 해석·사전 박스 내부 스크롤·`다음` (2.0.39) · **전체화면 기본 자막 겹침 수정·제어 줄 1~2줄·카드 가운데 / 단어 즐겨찾기(색칠)·단어장·맞추기 (2.0.40)**
@@ -63,9 +63,12 @@
   ⑤ **전체화면 네이티브 오버레이** — 상단 줄에 `다음` 알약(`cmdYt("next")` → `__mybExtCmd_yt_lr`의 `next`)을 넣고, 사전 박스 본문은 `fsDictScroll`(최대 **116dp**, `capDictScroll()`) 안에서 스크롤한다(`fsDictBody`는 `maxLines 24`) — 페이지 카드와 같은 데이터·같은 규칙이고 `Bridge.ytDict` 서명은 그대로다.
   **회귀 감시:** `static_checks.check_ext_ytlr_239` · 웹 테스트 `test_ext_yt_lr_239`(뜻 3개·예문·한글 해석·`.dbody` 스크롤 CSS·박스 안 굴리기·큐/실시간 `다음`·344dp 한 줄). **실기기에서 볼 것:** 유튜브에서 단어를 눌렀을 때 뜻 3개와 `영영 뜻 해석`이 뜨는지, 사전 박스 안에서 위아래로 굴려도 뒤 페이지가 따라 움직이지 않는지, 커버 화면에서 버튼 7개가 잘리지 않는지, `다음`이 다음 자막으로 가는지.
 
-## 2.0.48 — 첫 영상 1회 새로고침 · 광고 감지 알림
+## 2.0.48 — 첫 영상 1회 새로고침 · 광고 감지 알림 (1.0.5에서 첫 영상 새로고침 제거·자동 새로고침 끔)
 
-- **첫 영상 1회 새로고침** — 앱을 켜고(프로세스당) 처음 여는 일반 영상(`AdBlock.Pure.ytWatchPage`, 쇼츠 제외)에서 0.7초 뒤 한 번
-  `reload`(`YouTubeTools.maybeFirstReload`, `firstReloadDone` 정적 깃발). `Prefs.YT_FIRST_RELOAD` 기본 켬 · 메뉴 `M_YT_FIRST_RELOAD`(41).
+- **1.0.5 — 첫 영상 1회 새로고침 제거 · `yt_ad_reload.js` 주입 끔 (사용자 요청 "첫 영상이라 새로고침 없애줘. 그래야 광고 제거되는지 알 수 있을듯" → "응 꺼줘"):**
+  `YouTubeTools.maybeFirstReload`·`firstReloadDone`·`Prefs.YT_FIRST_RELOAD`·`Prefs.ytFirstReload`·`AdBlock.Pure.ytWatchPage`·메뉴 `M_YT_FIRST_RELOAD`(41)를 삭제했고,
+  `AdBlock.pageScript`는 유튜브 호스트에 `Js.YT_AD_SCRUB`만 붙이고 `base`를 그대로 돌려준다. 자산 `yt_ad_reload.js`·`Js.YT_AD_RELOAD` 읽기·`applyAdLimit()`·`tellBg()`(`window.__mybYtAd*&&` 가드)는 남겨 둔다 — 주입만 끔.
+- **첫 영상 1회 새로고침 (2.0.48 — 1.0.5에서 제거됨)** — 앱을 켜고(프로세스당) 처음 여는 일반 영상(`ytWatchPage`, 쇼츠 제외)에서 0.7초 뒤 한 번
+  `reload`. `Prefs.YT_FIRST_RELOAD` · 메뉴 `M_YT_FIRST_RELOAD`(41)는 1.0.5에서 사라졌다.
 - **광고 감지 알림(확인용)** — `yt_ad_reload.js`의 `notice('reload', n)`(새로고침 직전)·`notice('limit', n)`(한도, 광고가 떠 있는 동안 한 번 — `limitNoticed`)
   → `Bridge.ytAdEvent` → 유튜브에서만 토스트. `Prefs.YT_AD_NOTICE` 기본 켬 · 메뉴 `M_YT_AD_NOTICE`(42). 원인이 가려지면 꺼도 된다.
